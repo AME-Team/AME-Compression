@@ -24,5 +24,9 @@ function cspPlugin(): Plugin {
 }
 
 export default defineConfig({
+  // Electron loads the built index.html over file://, where an absolute /assets
+  // path resolves to the filesystem root and nothing loads (#284). Relative
+  // asset URLs keep the dev server working and make the built page self-contained.
+  base: './',
   plugins: [tailwindcss(), react(), cspPlugin()],
 })
