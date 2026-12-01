@@ -14,6 +14,10 @@ import * as fs from 'fs'
 import { spawn, ChildProcess } from 'child_process'
 import { fileURLToPath } from 'url'
 import axios from 'axios'
+// `electron .` runs this file through Node's type-stripping loader, which has no
+// extensionless resolution, so the shared module is imported with its .ts suffix
+// (tsconfig.node.json enables allowImportingTsExtensions for this).
+import { buildContentSecurityPolicy } from '../src/config/csp.ts'
 
 // In ESM, __dirname is not available by default
 const __filename = fileURLToPath(import.meta.url)
@@ -153,14 +157,9 @@ function createWindow(): void {
   })
 
   if (!isDev) {
-    const cspHeader = [
-      "default-src 'self'",
-      "script-src 'self'",
-      "style-src 'self'",
-      "connect-src 'self' http://127.0.0.1:5000 http://localhost:5000",
-      "img-src 'self' data:",
-      "font-src 'self'",
-    ].join('; ')
+    // The same policy is injected as a meta tag by vite.config.ts; there must be
+    // exactly one definition so the packaged app and the built index.html agree.
+    const cspHeader = buildContentSecurityPolicy({ dev: false })
 
     session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
       callback({
