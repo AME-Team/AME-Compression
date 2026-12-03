@@ -170,6 +170,10 @@ def _parse_bool_field(data: dict[str, Any], key: str, default: bool) -> bool:
 def _parse_output_container(data: dict[str, Any]) -> str:
     """Validate the optional output container of a video job request.
 
+    The value is compared case-insensitively, ignoring surrounding whitespace
+    and a leading dot, so ``"MP4"`` and ``".mkv"`` are accepted spellings of the
+    two supported containers.
+
     Args:
         data: Raw JSON payload.
 

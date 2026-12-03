@@ -268,7 +268,14 @@ def resolve_output_container(value: str | None) -> str:
     if value is None:
         return DEFAULT_OUTPUT_CONTAINER
     container = normalize_output_container(value)
-    return container if container in OUTPUT_CONTAINERS else DEFAULT_OUTPUT_CONTAINER
+    if container in OUTPUT_CONTAINERS:
+        return container
+    # The service layer is reachable from the CLI, where nothing else validates
+    # the value; say so instead of silently writing a different container.
+    logger.warning(
+        "Unsupported output container %r; falling back to %s", value, DEFAULT_OUTPUT_CONTAINER
+    )
+    return DEFAULT_OUTPUT_CONTAINER
 
 
 def _resolve_output_path(params: VideoCompressionParams) -> Path:
@@ -285,9 +292,27 @@ def _resolve_output_path(params: VideoCompressionParams) -> Path:
     output_path = Path(params.output_path)
     if output_path.suffix.lower() != suffix:
         output_path = output_path.with_suffix(suffix)
-    if output_path.resolve() != input_path.resolve():
+    if not _is_same_file(output_path, input_path):
         return output_path
     return output_path.with_name(f"{output_path.stem}_compressed{suffix}")
+
+
+def _is_same_file(first: Path, second: Path) -> bool:
+    """Return True when both paths refer to the same file on disk.
+
+    ``Path.resolve`` only normalises the spelling, so a hard link or a
+    case-insensitive file system (Windows) can hand back two different strings
+    for the same file. Identity is therefore asked from the file system first;
+    only a path that does not exist yet falls back to the spelling comparison.
+    Any other failure (permissions, I/O) counts as "same file" so the caller
+    renames the output instead of risking the source.
+    """
+    try:
+        return first.samefile(second)
+    except FileNotFoundError:
+        return first.resolve() == second.resolve()
+    except OSError:
+        return True
 
 
 def _container_args(output_path: Path | None) -> list[str]:

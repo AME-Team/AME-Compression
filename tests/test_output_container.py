@@ -5,6 +5,8 @@ containers play poorly. The output extension therefore follows the selected
 container instead of the input file.
 """
 
+import logging
+import os
 from collections.abc import Generator
 from pathlib import Path
 from typing import Any
@@ -115,10 +117,41 @@ class TestOutputPathResolution:
         # The source must never be truncated by its own compression run.
         assert source.stat().st_size == 4096
 
-    def test_unknown_container_falls_back_to_the_default(self) -> None:
-        assert video.resolve_output_container("webm") == "mp4"
+    def test_unknown_container_falls_back_to_the_default(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        with caplog.at_level(logging.WARNING, logger="backend.video"):
+            assert video.resolve_output_container("webm") == "mp4"
+        assert "webm" in caplog.text
         assert video.resolve_output_container(None) == "mp4"
         assert video.resolve_output_container("MKV") == "mkv"
+
+    def test_unreadable_identity_is_treated_as_the_same_file(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        source = _source(tmp_path, "clip.mp4")
+
+        def _unreadable(_self: Path, _other: Path) -> bool:
+            msg = "permission denied"
+            raise PermissionError(msg)
+
+        monkeypatch.setattr(Path, "samefile", _unreadable)
+        result = video.compress_video_service(input_path=str(source), output_path=str(source))
+
+        assert result.is_success, result.error_message
+        assert result.output_path == str(tmp_path / "clip_compressed.mp4")
+        assert source.stat().st_size == 4096
+
+    def test_hard_link_to_the_input_is_not_overwritten(self, tmp_path: Path) -> None:
+        source = _source(tmp_path, "clip.mp4")
+        alias = tmp_path / "alias.mp4"
+        os.link(source, alias)
+
+        result = video.compress_video_service(input_path=str(source), output_path=str(alias))
+
+        assert result.is_success, result.error_message
+        assert result.output_path == str(tmp_path / "alias_compressed.mp4")
+        assert source.stat().st_size == 4096
 
 
 @pytest.fixture

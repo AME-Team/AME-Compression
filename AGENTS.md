@@ -286,7 +286,7 @@ MediaProfile (TypeScript インターフェース、profiles.ts)
 | GET      | `/api/settings`             | すべての設定の取得                    |
 | PUT      | `/api/settings`             | 設定の更新                            |
 
-`POST /api/jobs/video` は `output_container`（`mp4` / `mkv`、既定 `mp4`）を受け付けます。それ以外の値は400で拒否します。出力の拡張子は入力ファイルではなくこの設定から決まります。
+`POST /api/jobs/video` は `output_container`（`mp4` / `mkv`、既定 `mp4`）を受け付けます。値は大文字小文字・前後の空白・先頭のドットを無視して比較し、それ以外は400で拒否します。出力の拡張子は入力ファイルではなくこの設定から決まります。
 
 ---
 
