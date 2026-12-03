@@ -16,7 +16,7 @@ use crate::config::{MAX_HEIGHT, MAX_WIDTH};
 /// input inside the bounds keeps its own (possibly odd) dimensions.
 #[must_use]
 pub fn fit_within(width: u32, height: u32, max_width: u32, max_height: u32) -> Option<(u32, u32)> {
-    if width == 0 || height == 0 || max_width == 0 || max_height == 0 {
+    if width == 0 || height == 0 || max_width < 2 || max_height < 2 {
         return None;
     }
     if width <= max_width && height <= max_height {
@@ -91,6 +91,12 @@ mod tests {
     #[test]
     fn forces_even_dimensions() {
         assert_eq!(fit_within(1000, 1000, 640, 480), Some((480, 480)));
+    }
+
+    #[test]
+    fn rejects_bounds_below_two_pixels() {
+        assert_eq!(fit_within(5, 5, 1, 1), None);
+        assert_eq!(fit_within(5, 5, 2, 2), Some((2, 2)));
     }
 
     #[test]

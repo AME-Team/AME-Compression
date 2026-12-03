@@ -86,6 +86,9 @@ fn parse(input: &str) -> Result<BitrateKbps, BitrateError> {
         },
         |rest| (rest, 1_u32),
     );
+    if number.is_empty() {
+        return Err(BitrateError::Invalid);
+    }
     let kbps = if multiplier == 1 {
         match number.parse::<u32>() {
             Ok(value) => value,
@@ -154,6 +157,11 @@ mod tests {
     #[test]
     fn rejects_empty_input() {
         assert_eq!("   ".parse::<BitrateKbps>(), Err(BitrateError::Empty));
+    }
+
+    #[test]
+    fn rejects_a_bare_suffix() {
+        assert_eq!("k".parse::<BitrateKbps>(), Err(BitrateError::Invalid));
     }
 
     #[test]
