@@ -98,6 +98,10 @@ mod tests {
         assert_eq!(fit_within(0, 1080, MAX_WIDTH, MAX_HEIGHT), None);
         assert_eq!(fit_within(1920, 0, MAX_WIDTH, MAX_HEIGHT), None);
         assert_eq!(fit_within(1920, 1080, 0, MAX_HEIGHT), None);
+        assert_eq!(fit_within(0, 5000, MAX_WIDTH, MAX_HEIGHT), None);
+        assert_eq!(fit_within(5000, 0, MAX_WIDTH, MAX_HEIGHT), None);
+        assert_eq!(fit_within(5000, 1080, 0, MAX_HEIGHT), None);
+        assert_eq!(fit_within(5000, 1080, MAX_WIDTH, 0), None);
     }
 
     #[test]

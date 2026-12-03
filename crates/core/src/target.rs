@@ -296,17 +296,18 @@ pub fn resolve_target_bitrate(
         0
     };
     let video_budget = available_kbps - f64::from(audio_kbps);
-    if video_budget < f64::from(MIN_VIDEO_BITRATE_KBPS) {
-        return Err(TargetSizeError::VideoBitrateTooLow {
-            audio_kbps,
-            video_kbps: video_budget.max(0.0).trunc().to_u32().unwrap_or(0),
-            min_video_kbps: MIN_VIDEO_BITRATE_KBPS,
-        });
-    }
     let video_kbps = video_budget
+        .max(0.0)
         .trunc()
         .to_u32()
         .ok_or(TargetSizeError::ArithmeticOverflow)?;
+    if video_kbps < MIN_VIDEO_BITRATE_KBPS {
+        return Err(TargetSizeError::VideoBitrateTooLow {
+            audio_kbps,
+            video_kbps,
+            min_video_kbps: MIN_VIDEO_BITRATE_KBPS,
+        });
+    }
     let video_only_bytes = (f64::from(video_kbps) * 1_000.0 * duration_seconds / 8.0)
         .trunc()
         .to_u64()
@@ -397,6 +398,19 @@ mod tests {
     }
 
     #[test]
+    fn exact_absolute_bounds_are_accepted() {
+        assert_eq!(
+            resolve_target_bytes(MB_IN_BYTES, SizeTarget::bytes(MB_IN_BYTES)),
+            Ok(MB_IN_BYTES)
+        );
+        let max_bytes = TARGET_SIZE_MAX_MB * MB_IN_BYTES;
+        assert_eq!(
+            resolve_target_bytes(MB_IN_BYTES, SizeTarget::bytes(max_bytes)),
+            Ok(max_bytes)
+        );
+    }
+
+    #[test]
     fn absolute_bounds_are_enforced() {
         assert!(matches!(
             resolve_target_bytes(MB_IN_BYTES, SizeTarget::bytes(0)),
@@ -482,6 +496,48 @@ mod tests {
         );
         assert!(plan.is_ok(), "audio-disabled plan must resolve");
         assert_eq!(plan.unwrap().audio_kbps, 0);
+    }
+
+    #[test]
+    fn video_bitrate_at_the_minimum_is_accepted() {
+        let plan = resolve_target_bitrate(
+            100 * MB_IN_BYTES,
+            Some(1_000.0),
+            Some("50k"),
+            SizeTarget::bytes(12_950_000),
+            true,
+        );
+        assert!(plan.is_ok(), "a 50 kbps video budget must be accepted");
+        assert_eq!(plan.unwrap().video_kbps, 50);
+    }
+
+    #[test]
+    fn video_bitrate_below_the_minimum_is_rejected() {
+        assert!(matches!(
+            resolve_target_bitrate(
+                100 * MB_IN_BYTES,
+                Some(1_000.0),
+                Some("51k"),
+                SizeTarget::bytes(12_900_000),
+                true,
+            ),
+            Err(TargetSizeError::VideoBitrateTooLow { video_kbps: 49, .. })
+        ));
+    }
+
+    #[test]
+    fn video_only_bytes_follow_the_bitrate_and_duration() {
+        let plan = resolve_target_bitrate(
+            100 * MB_IN_BYTES,
+            Some(10.0),
+            Some("192k"),
+            SizeTarget::bytes(1_536_325),
+            true,
+        );
+        assert!(plan.is_ok(), "the plan must resolve");
+        let resolved = plan.unwrap();
+        assert_eq!(resolved.video_kbps, 1_000);
+        assert_eq!(resolved.video_only_bytes, 1_250_000);
     }
 
     #[test]

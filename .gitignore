@@ -8,6 +8,7 @@ __pycache__/
 
 # Rust (Cargo workspace)
 /target/
+mutants.out/
 
 # Distribution / packaging
 .Python

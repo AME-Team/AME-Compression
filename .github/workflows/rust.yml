@@ -83,5 +83,12 @@ jobs:
         run: |
           set -euo pipefail
           git fetch --no-tags --depth=1 origin "${{ github.base_ref }}"
+          git diff --name-only "origin/${{ github.base_ref }}...HEAD" > changed-files.txt
+          # Skip the expensive mutant run when the PR touches no Rust at all
+          # (docs, CI, frontend). A Rust change still runs the full diff gate.
+          if ! grep -qE '^(crates/|src-tauri/|Cargo\.(toml|lock)$|rust-toolchain\.toml$|clippy\.toml$|deny\.toml$)' changed-files.txt; then
+            echo "No Rust changes in this PR; skipping mutation testing."
+            exit 0
+          fi
           git diff "origin/${{ github.base_ref }}...HEAD" > pr.diff
           cargo mutants --in-diff pr.diff --workspace

@@ -105,7 +105,7 @@ fn parse_megabit_rate(number: &str) -> Result<u32, BitrateError> {
     let value = number
         .parse::<f64>()
         .map_err(|_error| BitrateError::Invalid)?;
-    if !value.is_finite() || value < 0.0 {
+    if !value.is_finite() {
         return Err(BitrateError::Invalid);
     }
     let kbps = (value * 1_000.0)
@@ -164,6 +164,12 @@ mod tests {
     #[test]
     fn rejects_negative_input() {
         assert_eq!("-5k".parse::<BitrateKbps>(), Err(BitrateError::Negative));
+        assert_eq!("-1m".parse::<BitrateKbps>(), Err(BitrateError::Negative));
+    }
+
+    #[test]
+    fn rejects_non_finite_mega_values() {
+        assert_eq!("nanm".parse::<BitrateKbps>(), Err(BitrateError::Invalid));
     }
 
     #[test]
