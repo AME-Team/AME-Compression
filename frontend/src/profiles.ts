@@ -1,4 +1,4 @@
-import type { CompressionMode, TargetSizeMode } from './types'
+import type { CompressionMode, OutputContainer, TargetSizeMode } from './types'
 
 export interface MediaProfile {
   name: string
@@ -25,6 +25,8 @@ export interface MediaProfile {
   visualTuning?: boolean
   /** Encode to a 10-bit pixel format instead of the source depth. */
   tenBit?: boolean
+  /** Output container; the extension never follows the input file. */
+  outputContainer?: OutputContainer
 }
 
 export const PROFILE_STORAGE_KEY = 'ame-media-profiles'
@@ -35,6 +37,18 @@ export const PROFILE_STORAGE_KEY = 'ame-media-profiles'
  */
 export const DEFAULT_VISUAL_TUNING = true
 export const DEFAULT_TEN_BIT = false
+
+/**
+ * Supported video output containers. Mirrored in backend/config.py as
+ * OUTPUT_CONTAINERS / DEFAULT_OUTPUT_CONTAINER; keep both sides in sync.
+ */
+export const OUTPUT_CONTAINERS: readonly OutputContainer[] = ['mp4', 'mkv']
+export const DEFAULT_OUTPUT_CONTAINER: OutputContainer = 'mp4'
+
+/** Narrow an arbitrary select value to a supported output container. */
+export function isOutputContainer(value: string): value is OutputContainer {
+  return (OUTPUT_CONTAINERS as readonly string[]).includes(value)
+}
 
 export const DEFAULT_SETTINGS: Omit<MediaProfile, 'name'> = {
   mediaType: 'video',
@@ -58,6 +72,7 @@ export const DEFAULT_SETTINGS: Omit<MediaProfile, 'name'> = {
   denoiseLevel: 0.15,
   visualTuning: DEFAULT_VISUAL_TUNING,
   tenBit: DEFAULT_TEN_BIT,
+  outputContainer: DEFAULT_OUTPUT_CONTAINER,
 }
 
 export function loadProfiles(): MediaProfile[] {

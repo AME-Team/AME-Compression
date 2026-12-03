@@ -15,6 +15,7 @@ import contextlib
 import logging
 import subprocess
 import tempfile
+import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -24,6 +25,8 @@ from .config import (
     AUDIO_CODEC,
     COMPRESSION_MODE_TARGET_SIZE,
     DEFAULT_CRF,
+    DEFAULT_OUTPUT_CONTAINER,
+    OUTPUT_CONTAINERS,
     PIX_FMT_10BIT,
     SVT_AV1_VISUAL_TUNING_PARAMS,
     TWO_PASS_FIRST_PASS_SHARE,
@@ -50,6 +53,7 @@ from .size_target import (
 )
 from .utils import (
     calculate_scaled_resolution,
+    normalize_output_container,
 )
 from .volume import (
     analyze_volume_level,
@@ -61,6 +65,7 @@ __all__ = [
     "analyze_volume_service",
     "compress_video_service",
     "get_video_info_safe",
+    "resolve_output_container",
     "resolve_target_plan",
 ]
 
@@ -71,6 +76,14 @@ Stats = dict[str, list[float]]
 
 # How many non-progress output lines are kept to classify a failure.
 _LOG_TAIL_LINES = 40
+
+# How many `<stem>_compressed_<n>.<ext>` names are tried before giving up.
+_MAX_OUTPUT_NAME_ATTEMPTS = 1000
+
+# Output names handed out to jobs in this process. Two parallel jobs that share
+# a stem would otherwise resolve to the same path before either file exists.
+_RESERVED_OUTPUT_PATHS: set[Path] = set()
+_RESERVED_OUTPUT_PATHS_LOCK = threading.Lock()
 
 # FFmpeg/SVT-AV1 rejections of ``-svtav1-params``. A retry only happens when a
 # single output line mentions one of the keys *and* a rejection phrase, so an
@@ -254,6 +267,118 @@ def _resolve_audio_bitrate(params: VideoCompressionParams) -> str:
     return resolve_audio_bitrate_for_budget(params.audio_bitrate)
 
 
+def resolve_output_container(value: str | None) -> str:
+    """Return a supported output container identifier.
+
+    The service layer is also reachable from the CLI, so an unknown value falls
+    back to the default instead of raising. The API rejects such a value with a
+    400 before a job is started.
+    """
+    if value is None:
+        return DEFAULT_OUTPUT_CONTAINER
+    container = normalize_output_container(value)
+    if container in OUTPUT_CONTAINERS:
+        return container
+    # The service layer is reachable from the CLI, where nothing else validates
+    # the value; say so instead of silently writing a different container.
+    logger.warning(
+        "Unsupported output container %r; falling back to %s", value, DEFAULT_OUTPUT_CONTAINER
+    )
+    return DEFAULT_OUTPUT_CONTAINER
+
+
+def _resolve_output_path(params: VideoCompressionParams) -> Path:
+    """Resolve a unique output path using the selected container's extension.
+
+    The extension always follows ``output_container``, never the input file: an
+    AV1 + AAC stream cannot be stored in WebM or the legacy containers. A
+    default name never overwrites an existing file (two inputs that share a
+    stem would otherwise collide), and an explicit path that points at the
+    source or one of its hard links is renamed instead.
+    """
+    input_path = Path(params.input_path)
+    suffix = f".{params.output_container}"
+    if not params.output_path:
+        candidate = input_path.parent / f"{input_path.stem}_compressed{suffix}"
+        return _unique_output_path(candidate)
+    output_path = Path(params.output_path)
+    if output_path.suffix.lower() != suffix:
+        output_path = output_path.with_suffix(suffix)
+    if not _is_same_file(output_path, input_path):
+        return output_path
+    candidate = output_path.with_name(f"{output_path.stem}_compressed{suffix}")
+    return _unique_output_path(candidate)
+
+
+def _unique_output_path(candidate: Path) -> Path:
+    """Return an unused name and reserve it for this job.
+
+    ``clip.mp4`` and ``clip.webm`` both resolve to ``clip_compressed.mp4``, and
+    that name may itself be another input. A default name therefore never
+    overwrites an existing file: a counter is appended until a free name is
+    found, so no run can truncate its own source or an earlier result.
+
+    Names are reserved in-process as well. Jobs run in background threads, so
+    two runs that share a stem would otherwise pick the same name before either
+    FFmpeg process has created the file.
+    """
+    with _RESERVED_OUTPUT_PATHS_LOCK:
+        for counter in range(1, _MAX_OUTPUT_NAME_ATTEMPTS + 1):
+            name = (
+                candidate
+                if counter == 1
+                else candidate.with_name(f"{candidate.stem}_{counter}{candidate.suffix}")
+            )
+            if not name.exists() and name not in _RESERVED_OUTPUT_PATHS:
+                _RESERVED_OUTPUT_PATHS.add(name)
+                return name
+    msg = (
+        "出力ファイル名を確保できませんでした。"
+        "同名のファイルが多すぎます。既存のファイルを整理してから再試行してください。"
+    )
+    raise CompressionError(msg)
+
+
+def _release_output_reservation(output_path: str | Path | None) -> None:
+    """Return a reserved output name to the pool once the job has finished.
+
+    After a successful encode the file exists, so the name is no longer needed;
+    after a failed one the partial output has been removed, and the name may be
+    reused by a later run.
+    """
+    if not output_path:
+        return
+    with _RESERVED_OUTPUT_PATHS_LOCK:
+        _RESERVED_OUTPUT_PATHS.discard(Path(output_path))
+
+
+def _is_same_file(first: Path, second: Path) -> bool:
+    """Return True when both paths refer to the same file on disk.
+
+    ``Path.resolve`` only normalises the spelling, so a hard link or a
+    case-insensitive file system (Windows) can hand back two different strings
+    for the same file. Identity is therefore asked from the file system first;
+    only a path that does not exist yet falls back to the spelling comparison.
+    Any other failure (permissions, I/O) counts as "same file" so the caller
+    renames the output instead of risking the source.
+    """
+    try:
+        return first.samefile(second)
+    except FileNotFoundError:
+        return first.resolve() == second.resolve()
+    except OSError:
+        return True
+
+
+def _container_args(output_path: Path | None) -> list[str]:
+    """Return the muxer arguments for the resolved output container."""
+    if output_path is None or output_path.suffix.lower() != ".mp4":
+        return []
+    # Fast start moves the MP4 index to the front, so playback (and the
+    # comparison slider) can start before the whole file has been read.
+    return ["-movflags", "+faststart"]
+
+
 def _prepare_audio_args(params: VideoCompressionParams) -> list[str]:
     """Prepare FFmpeg audio arguments."""
     if not params.audio_enabled:
@@ -330,6 +455,7 @@ def _prepare_video_command(
 
     cmd.extend(_video_codec_args(params, None))
     cmd.extend(_prepare_audio_args(params))
+    cmd.extend(_container_args(output_path))
     cmd.append(str(output_path))
     return cmd, scaled_res
 
@@ -374,6 +500,7 @@ def _prepare_two_pass_commands(
     pass2 = _base(2)
     pass2.extend(["-sn", "-dn"])
     pass2.extend(_prepare_audio_args(params))
+    pass2.extend(_container_args(output_path))
     pass2.append(str(output_path))
     return pass1, pass2, scaled_res
 
@@ -494,8 +621,8 @@ def _build_context(params: VideoCompressionParams) -> JobContext:
         msg = f"Input file '{input_path}' does not exist"
         raise CompressionError(msg)
 
-    if not params.output_path:
-        params.output_path = input_path.parent / f"{input_path.stem}_compressed{input_path.suffix}"
+    params.output_container = resolve_output_container(params.output_container)
+    params.output_path = _resolve_output_path(params)
 
     video_info = get_video_info_safe(input_path, params.ffprobe_path)
     if not video_info:
@@ -747,8 +874,10 @@ def compress_video_service(**kwargs: Any) -> VideoCompressionResult:
 
     params = VideoCompressionParams(**kwargs)
     input_path = Path(params.input_path)
+    resolved_output_path: Path | None = None
     try:
         ctx = _build_context(params)
+        resolved_output_path = Path(params.output_path) if params.output_path else None
         outcome = _encode(params, ctx)
         return _finalize(params, ctx, outcome)
     except CompressionError as exc:
@@ -757,6 +886,8 @@ def compress_video_service(**kwargs: Any) -> VideoCompressionResult:
         # KeyboardInterrupt / SystemExit derive from BaseException, so they are
         # not caught here; every other failure becomes a user-facing message.
         return _failure(str(exc), input_path)
+    finally:
+        _release_output_reservation(resolved_output_path)
 
 
 def analyze_volume_service(

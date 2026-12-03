@@ -99,6 +99,16 @@ AUDIO_EXTENSIONS = {
 }
 
 # ============================================
+# Output Container Settings (video only)
+# ============================================
+# Video output is always AV1 video + AAC audio, a combination every common
+# player opens from MP4 or Matroska. Containers such as WebM (Opus/Vorbis only)
+# cannot store it, and the legacy ones (AVI, ASF/WMV, FLV, MPEG-TS) have poor
+# player compatibility, so the output extension never follows the input.
+OUTPUT_CONTAINERS = ("mp4", "mkv")
+DEFAULT_OUTPUT_CONTAINER = "mp4"
+
+# ============================================
 # CRF Value Range
 # ============================================
 CRF_MIN = 0

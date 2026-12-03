@@ -2,6 +2,8 @@ export type JobStatus = 'starting' | 'running' | 'success' | 'failed' | 'pending
 export type JobType = 'video' | 'audio'
 
 export type CompressionMode = 'crf' | 'target_size'
+/** Video output container: AV1 + AAC play everywhere from MP4 or Matroska. */
+export type OutputContainer = 'mp4' | 'mkv'
 export type TargetSizeMode = 'absolute' | 'percent'
 
 export interface Progress {

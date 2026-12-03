@@ -8,8 +8,10 @@ from ...audio import compress_audio_service
 from ...config import (
     COMPRESSION_MODE_CRF,
     COMPRESSION_MODE_TARGET_SIZE,
+    DEFAULT_OUTPUT_CONTAINER,
     DEFAULT_TEN_BIT,
     DEFAULT_VISUAL_TUNING,
+    OUTPUT_CONTAINERS,
 )
 from ...ffmpeg import get_video_info_safe, resolve_ffmpeg_paths
 from ...size_target import (
@@ -18,6 +20,7 @@ from ...size_target import (
     resolve_target_bitrate,
     resolve_target_bytes,
 )
+from ...utils import normalize_output_container
 from ...video import compress_video_service
 from ..job_runner import job_runner
 
@@ -164,6 +167,35 @@ def _parse_bool_field(data: dict[str, Any], key: str, default: bool) -> bool:
     return value
 
 
+def _parse_output_container(data: dict[str, Any]) -> str:
+    """Validate the optional output container of a video job request.
+
+    The value is compared case-insensitively, ignoring surrounding whitespace
+    and a leading dot, so ``"MP4"`` and ``".mkv"`` are accepted spellings of the
+    two supported containers.
+
+    Args:
+        data: Raw JSON payload.
+
+    Returns:
+        ``"mp4"`` or ``"mkv"``; the default when the field is absent.
+
+    Raises:
+        RequestValidationError: If the value is not a supported container.
+    """
+    value = data.get("output_container")
+    if value is None:
+        return DEFAULT_OUTPUT_CONTAINER
+    if not isinstance(value, str):
+        msg = "output_container must be a string"
+        raise RequestValidationError(msg)
+    container = normalize_output_container(value)
+    if container not in OUTPUT_CONTAINERS:
+        msg = f"output_container must be one of: {', '.join(OUTPUT_CONTAINERS)}"
+        raise RequestValidationError(msg)
+    return container
+
+
 def _parse_video_request(data: dict[str, Any]) -> dict[str, Any]:
     """Validate a video compression request and normalise its fields.
 
@@ -207,6 +239,7 @@ def _parse_video_request(data: dict[str, Any]) -> dict[str, Any]:
         "compression_mode": compression_mode,
         "target_size_bytes": target_size_bytes,
         "target_size_percent": target_size_percent,
+        "output_container": _parse_output_container(data),
         "visual_tuning": _parse_bool_field(data, "visual_tuning", DEFAULT_VISUAL_TUNING),
         "ten_bit": _parse_bool_field(data, "ten_bit", DEFAULT_TEN_BIT),
     }
@@ -242,6 +275,7 @@ def start_video_compression() -> tuple[Response, int]:
         compression_mode=payload["compression_mode"],
         target_size_bytes=payload["target_size_bytes"],
         target_size_percent=payload["target_size_percent"],
+        output_container=payload["output_container"],
         visual_tuning=payload["visual_tuning"],
         ten_bit=payload["ten_bit"],
         ffmpeg_path=ffmpeg_path,

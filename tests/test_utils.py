@@ -4,6 +4,7 @@ from backend.utils import (
     calculate_scaled_resolution,
     format_time,
     get_file_type,
+    normalize_output_container,
     parse_bitrate,
 )
 
@@ -23,6 +24,17 @@ class TestFormatTime:
 
     def test_exact_minute(self) -> None:
         assert format_time(60.0) == "01:00.0"
+
+
+class TestNormalizeOutputContainer:
+    def test_lowercases(self) -> None:
+        assert normalize_output_container("MKV") == "mkv"
+
+    def test_strips_space_and_leading_dot(self) -> None:
+        assert normalize_output_container(" .MP4 ") == "mp4"
+
+    def test_keeps_unsupported_value(self) -> None:
+        assert normalize_output_container("webm") == "webm"
 
 
 class TestGetFileType:

@@ -97,7 +97,14 @@
     "visual_tuning": "視覚品質チューニング (tune=0:enable-qm=1)",
     "visual_tuning_hint": "PSNR を上げる代わりに、視線が集まる輪郭・質感・陰影へビットを配分します。同じファイルサイズでディテールが鮮明になります。",
     "ten_bit": "10-bit でエンコード",
-    "ten_bit_hint": "内部演算の精度が 4 倍になり、グラデーションの階調飛びと丸め誤差を抑えます。オフの場合はソースの bit depth をそのまま使います。"
+    "ten_bit_hint": "内部演算の精度が 4 倍になり、グラデーションの階調飛びと丸め誤差を抑えます。オフの場合はソースの bit depth をそのまま使います。",
+    "output_section": "出力",
+    "output_container": "出力形式",
+    "output_container_hint": "AV1 映像と AAC 音声は MP4 または MKV に保存します。入力の拡張子は引き継がないため、WebM や AVI のソースも選択したコンテナで出力されます。",
+    "output_container_options": {
+      "mp4": "MP4（推奨）",
+      "mkv": "MKV（Matroska）"
+    }
   },
   "audio_settings": {
     "title": "音声圧縮設定",

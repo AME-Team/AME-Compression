@@ -11,7 +11,14 @@ import type { TFunction } from 'i18next'
 import { Upload, Settings, FileSearch, X, Sparkles } from 'lucide-react'
 import { api } from '../services/api'
 import type { MediaProfile } from '../profiles'
-import { DEFAULT_SETTINGS, DEFAULT_TEN_BIT, DEFAULT_VISUAL_TUNING } from '../profiles'
+import {
+  DEFAULT_OUTPUT_CONTAINER,
+  DEFAULT_SETTINGS,
+  DEFAULT_TEN_BIT,
+  DEFAULT_VISUAL_TUNING,
+  OUTPUT_CONTAINERS,
+  isOutputContainer,
+} from '../profiles'
 import {
   formatBitDepth,
   formatBitRate,
@@ -23,6 +30,7 @@ import type {
   BatchAnalysisItem,
   AnalysisMode,
   CompressionMode,
+  OutputContainer,
   TargetSizeMode,
   MediaInfo,
 } from '../types'
@@ -302,6 +310,7 @@ const MediaView = React.forwardRef<MediaViewHandle, MediaViewProps>(({ onStateCh
   const [denoiseLevel, setDenoiseLevel] = useState(0.15)
   const [visualTuning, setVisualTuning] = useState<boolean>(DEFAULT_VISUAL_TUNING)
   const [tenBit, setTenBit] = useState<boolean>(DEFAULT_TEN_BIT)
+  const [outputContainer, setOutputContainer] = useState<OutputContainer>(DEFAULT_OUTPUT_CONTAINER)
 
   const [loading, setLoading] = useState(false)
   const [failedFiles, setFailedFiles] = useState<string[]>([])
@@ -367,6 +376,7 @@ const MediaView = React.forwardRef<MediaViewHandle, MediaViewProps>(({ onStateCh
       denoiseLevel,
       visualTuning,
       tenBit,
+      outputContainer,
     }),
     [
       mediaType,
@@ -390,6 +400,7 @@ const MediaView = React.forwardRef<MediaViewHandle, MediaViewProps>(({ onStateCh
       denoiseLevel,
       visualTuning,
       tenBit,
+      outputContainer,
     ],
   )
 
@@ -416,9 +427,19 @@ const MediaView = React.forwardRef<MediaViewHandle, MediaViewProps>(({ onStateCh
     // Profiles saved before the encoder options existed have neither field.
     setVisualTuning(settings.visualTuning ?? DEFAULT_VISUAL_TUNING)
     setTenBit(settings.tenBit ?? DEFAULT_TEN_BIT)
+    // localStorage is only JSON.parse'd, so a corrupted or hand-edited profile
+    // can hold an unsupported container; validate before it reaches the API.
+    const savedContainer = settings.outputContainer
+    setOutputContainer(
+      savedContainer !== undefined && isOutputContainer(savedContainer)
+        ? savedContainer
+        : DEFAULT_OUTPUT_CONTAINER,
+    )
   }, [])
 
   const applyDefaults = useCallback((): void => {
+    // DEFAULT_SETTINGS carries every field, including outputContainer, so the
+    // reset path reuses applyProfile's normalisation instead of duplicating it.
     applyProfile(DEFAULT_SETTINGS)
   }, [applyProfile])
 
@@ -655,6 +676,7 @@ const MediaView = React.forwardRef<MediaViewHandle, MediaViewProps>(({ onStateCh
               target_size_percent: resolvedTargetPercent,
               visual_tuning: visualTuning,
               ten_bit: tenBit,
+              output_container: outputContainer,
             })
             startedCount += 1
           } catch (error) {
@@ -1316,6 +1338,26 @@ const MediaView = React.forwardRef<MediaViewHandle, MediaViewProps>(({ onStateCh
                   {t('video_settings.ten_bit')}
                 </label>
                 <small>{t('video_settings.ten_bit_hint')}</small>
+              </div>
+            </div>
+
+            <div className="sub-section-title">{t('video_settings.output_section')}</div>
+            <div className="settings-grid">
+              <div className="setting-item">
+                <label htmlFor="output-container">{t('video_settings.output_container')}</label>
+                <Dropdown
+                  id="output-container"
+                  value={outputContainer}
+                  onChange={(val) => {
+                    if (isOutputContainer(val)) setOutputContainer(val)
+                  }}
+                  ariaLabel={t('video_settings.output_container')}
+                  options={OUTPUT_CONTAINERS.map((container) => ({
+                    value: container,
+                    label: t(`video_settings.output_container_options.${container}`),
+                  }))}
+                />
+                <small>{t('video_settings.output_container_hint')}</small>
               </div>
             </div>
 
