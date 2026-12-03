@@ -1,0 +1,32 @@
+# Mirrors the settings described in issue #290. Keep msrv in sync with
+# rust-toolchain.toml.
+msrv = "1.100"
+
+# Tests may unwrap: a panic there is a failed test, not a crashed application.
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true
+allow-indexing-slicing-in-tests = true
+allow-dbg-in-tests = true
+
+# Floating-point arithmetic cannot overflow; integer arithmetic still uses
+# checked operations everywhere (files sizes and bitrates are user input).
+arithmetic-side-effects-allowed = ["f32", "f64"]
+
+too-many-lines-threshold = 60
+cognitive-complexity-threshold = 15
+too-many-arguments-threshold = 5
+type-complexity-threshold = 200
+
+# FFmpeg may only be spawned through the `ame-ffmpeg` wrapper; everything else
+# goes through Tauri's process helpers.
+disallowed-methods = [
+    { path = "std::process::Command::new", reason = "FFmpeg is spawned only by ame-ffmpeg; use that crate's process wrapper" },
+    { path = "std::env::set_var", reason = "mutating the process environment is not thread-safe" },
+    { path = "std::env::remove_var", reason = "mutating the process environment is not thread-safe" },
+    { path = "std::thread::sleep", reason = "sleeping blocks an async runtime worker; use tokio::time::sleep" },
+]
+
+disallowed-types = [
+    { path = "std::sync::Mutex", reason = "use tokio::sync::Mutex or parking_lot::Mutex so the choice is explicit" },
+]

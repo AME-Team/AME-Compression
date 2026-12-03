@@ -1,0 +1,17 @@
+[package]
+name = "ame-core"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "UI-independent compression logic for AmeCompression"
+keywords = ["compression", "ffmpeg", "video"]
+categories = ["multimedia::video"]
+
+[dependencies]
+num-traits = { workspace = true }
+
+[lints]
+workspace = true
