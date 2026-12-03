@@ -153,6 +153,50 @@ class TestOutputPathResolution:
         assert result.output_path == str(tmp_path / "alias_compressed.mp4")
         assert source.stat().st_size == 4096
 
+    def test_same_stem_inputs_do_not_collide(self, tmp_path: Path) -> None:
+        first = _source(tmp_path, "clip.mp4")
+        second = _source(tmp_path, "clip.webm")
+
+        first_result = video.compress_video_service(input_path=str(first))
+        second_result = video.compress_video_service(input_path=str(second))
+
+        assert first_result.is_success, first_result.error_message
+        assert second_result.is_success, second_result.error_message
+        assert first_result.output_path == str(tmp_path / "clip_compressed.mp4")
+        assert second_result.output_path == str(tmp_path / "clip_compressed_2.mp4")
+
+    def test_existing_output_is_not_overwritten(self, tmp_path: Path) -> None:
+        source = _source(tmp_path, "clip.webm")
+        existing = tmp_path / "clip_compressed.mp4"
+        existing.write_bytes(b"keep me")
+
+        result = video.compress_video_service(input_path=str(source))
+
+        assert result.is_success, result.error_message
+        assert result.output_path == str(tmp_path / "clip_compressed_2.mp4")
+        assert existing.read_bytes() == b"keep me"
+
+    def test_default_name_reservation_is_released(self, tmp_path: Path) -> None:
+        source = _source(tmp_path, "clip.webm")
+
+        first = video.compress_video_service(input_path=str(source))
+        assert first.is_success, first.error_message
+        output = Path(first.output_path or "")
+        output.unlink()
+        second = video.compress_video_service(input_path=str(source))
+
+        assert second.is_success, second.error_message
+        assert second.output_path == str(tmp_path / "clip_compressed.mp4")
+
+    def test_input_named_like_an_output_is_not_destroyed(self, tmp_path: Path) -> None:
+        source = _source(tmp_path, "clip_compressed.mp4")
+
+        result = video.compress_video_service(input_path=str(source))
+
+        assert result.is_success, result.error_message
+        assert result.output_path == str(tmp_path / "clip_compressed_compressed.mp4")
+        assert source.stat().st_size == 4096
+
 
 @pytest.fixture
 def client(settings_manager: SettingsManager) -> Generator[FlaskClient, None, None]:
