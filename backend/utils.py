@@ -36,6 +36,21 @@ def get_file_type(file_path: str | Path) -> str:
     return "unknown"
 
 
+def normalize_output_container(value: str) -> str:
+    """Normalise a container identifier for comparison.
+
+    Strips surrounding whitespace, lowercases, and drops a leading dot so that
+    ``" MKV"``, ``".mkv"`` and ``"mkv"`` are all compared as ``"mkv"``.
+
+    Args:
+        value (str): Container identifier as supplied by a caller.
+
+    Returns:
+        str: Normalised identifier (not necessarily a supported container).
+    """
+    return value.strip().lower().lstrip(".")
+
+
 def parse_bitrate(bitrate_str: str) -> int:
     """Parse bitrate string to kbps integer.
 

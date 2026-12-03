@@ -24,6 +24,8 @@ from .config import (
     AUDIO_CODEC,
     COMPRESSION_MODE_TARGET_SIZE,
     DEFAULT_CRF,
+    DEFAULT_OUTPUT_CONTAINER,
+    OUTPUT_CONTAINERS,
     PIX_FMT_10BIT,
     SVT_AV1_VISUAL_TUNING_PARAMS,
     TWO_PASS_FIRST_PASS_SHARE,
@@ -50,6 +52,7 @@ from .size_target import (
 )
 from .utils import (
     calculate_scaled_resolution,
+    normalize_output_container,
 )
 from .volume import (
     analyze_volume_level,
@@ -61,6 +64,7 @@ __all__ = [
     "analyze_volume_service",
     "compress_video_service",
     "get_video_info_safe",
+    "resolve_output_container",
     "resolve_target_plan",
 ]
 
@@ -254,6 +258,47 @@ def _resolve_audio_bitrate(params: VideoCompressionParams) -> str:
     return resolve_audio_bitrate_for_budget(params.audio_bitrate)
 
 
+def resolve_output_container(value: str | None) -> str:
+    """Return a supported output container identifier.
+
+    The service layer is also reachable from the CLI, so an unknown value falls
+    back to the default instead of raising. The API rejects such a value with a
+    400 before a job is started.
+    """
+    if value is None:
+        return DEFAULT_OUTPUT_CONTAINER
+    container = normalize_output_container(value)
+    return container if container in OUTPUT_CONTAINERS else DEFAULT_OUTPUT_CONTAINER
+
+
+def _resolve_output_path(params: VideoCompressionParams) -> Path:
+    """Resolve the output path using the selected container's extension.
+
+    The extension always follows ``output_container``, never the input file: an
+    AV1 + AAC stream cannot be stored in WebM or the legacy containers. An
+    explicit path that would overwrite the source is renamed instead.
+    """
+    input_path = Path(params.input_path)
+    suffix = f".{params.output_container}"
+    if not params.output_path:
+        return input_path.parent / f"{input_path.stem}_compressed{suffix}"
+    output_path = Path(params.output_path)
+    if output_path.suffix.lower() != suffix:
+        output_path = output_path.with_suffix(suffix)
+    if output_path.resolve() != input_path.resolve():
+        return output_path
+    return output_path.with_name(f"{output_path.stem}_compressed{suffix}")
+
+
+def _container_args(output_path: Path | None) -> list[str]:
+    """Return the muxer arguments for the resolved output container."""
+    if output_path is None or output_path.suffix.lower() != ".mp4":
+        return []
+    # Fast start moves the MP4 index to the front, so playback (and the
+    # comparison slider) can start before the whole file has been read.
+    return ["-movflags", "+faststart"]
+
+
 def _prepare_audio_args(params: VideoCompressionParams) -> list[str]:
     """Prepare FFmpeg audio arguments."""
     if not params.audio_enabled:
@@ -330,6 +375,7 @@ def _prepare_video_command(
 
     cmd.extend(_video_codec_args(params, None))
     cmd.extend(_prepare_audio_args(params))
+    cmd.extend(_container_args(output_path))
     cmd.append(str(output_path))
     return cmd, scaled_res
 
@@ -374,6 +420,7 @@ def _prepare_two_pass_commands(
     pass2 = _base(2)
     pass2.extend(["-sn", "-dn"])
     pass2.extend(_prepare_audio_args(params))
+    pass2.extend(_container_args(output_path))
     pass2.append(str(output_path))
     return pass1, pass2, scaled_res
 
@@ -494,8 +541,8 @@ def _build_context(params: VideoCompressionParams) -> JobContext:
         msg = f"Input file '{input_path}' does not exist"
         raise CompressionError(msg)
 
-    if not params.output_path:
-        params.output_path = input_path.parent / f"{input_path.stem}_compressed{input_path.suffix}"
+    params.output_container = resolve_output_container(params.output_container)
+    params.output_path = _resolve_output_path(params)
 
     video_info = get_video_info_safe(input_path, params.ffprobe_path)
     if not video_info:

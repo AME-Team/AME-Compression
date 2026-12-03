@@ -10,7 +10,12 @@ from enum import Enum
 from pathlib import Path
 from typing import Any
 
-from .config import COMPRESSION_MODE_CRF, DEFAULT_TEN_BIT, DEFAULT_VISUAL_TUNING
+from .config import (
+    COMPRESSION_MODE_CRF,
+    DEFAULT_OUTPUT_CONTAINER,
+    DEFAULT_TEN_BIT,
+    DEFAULT_VISUAL_TUNING,
+)
 
 # Use Forward references or TypeVars to avoid circular imports if needed
 ProgressCallback = Callable[[Any], None]
@@ -38,6 +43,8 @@ class VideoCompressionParams:
         target_size_bytes: Absolute output size target in bytes.
         target_size_percent: Output size target as a percentage of the input
             file size.
+        output_container: Container of the video output (``"mp4"`` or
+            ``"mkv"``); the extension is never taken from the input file.
         visual_tuning: Pass SVT-AV1 ``tune=0:enable-qm=1`` (perceptual quality).
         ten_bit: Encode to a 10-bit pixel format instead of the source depth.
     """
@@ -55,6 +62,7 @@ class VideoCompressionParams:
     compression_mode: str = COMPRESSION_MODE_CRF
     target_size_bytes: int | None = None
     target_size_percent: float | None = None
+    output_container: str = DEFAULT_OUTPUT_CONTAINER
     visual_tuning: bool = DEFAULT_VISUAL_TUNING
     ten_bit: bool = DEFAULT_TEN_BIT
     ffmpeg_path: str = "ffmpeg"

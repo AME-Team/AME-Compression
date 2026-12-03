@@ -97,7 +97,14 @@
     "visual_tuning": "Perceptual quality tuning (tune=0:enable-qm=1)",
     "visual_tuning_hint": "Spends bits on the edges, texture and shading the eye follows instead of raising PSNR. Sharper detail at the same file size.",
     "ten_bit": "Encode in 10-bit",
-    "ten_bit_hint": "Keeps 4x finer internal precision, which suppresses banding in gradients and rounding drift. Off keeps the source bit depth."
+    "ten_bit_hint": "Keeps 4x finer internal precision, which suppresses banding in gradients and rounding drift. Off keeps the source bit depth.",
+    "output_section": "Output",
+    "output_container": "Output format",
+    "output_container_hint": "AV1 video and AAC audio are always stored in MP4 or MKV. The input extension is never reused, so a WebM or AVI source is saved with the selected container.",
+    "output_container_options": {
+      "mp4": "MP4 (recommended)",
+      "mkv": "MKV (Matroska)"
+    }
   },
   "audio_settings": {
     "title": "Audio Compression Settings",
