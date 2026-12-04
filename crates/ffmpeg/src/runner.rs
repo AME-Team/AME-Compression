@@ -94,8 +94,7 @@ impl ProbeRunner {
         let _ = command.stdin(Stdio::null());
         let _ = command.stdout(Stdio::piped());
         let _ = command.stderr(Stdio::piped());
-        hide_console(&mut command);
-        let mut child = command
+        let mut child = hide_console(&mut command)
             .spawn()
             .map_err(|error| FfmpegError::Spawn(format!("{}: {error}", self.executable)))?;
 
@@ -160,24 +159,41 @@ fn interpret(
     parse_probe(&String::from_utf8_lossy(document))
 }
 
+/// Command handle whose console flag has been applied.
+///
+/// Wrapping it keeps the flag mandatory: a mutant that replaces the body of
+/// [`hide_console`] cannot produce one of these, so it is reported as unviable
+/// instead of surviving.
+struct Spawnable<'a>(&'a mut Command);
+
+impl Spawnable<'_> {
+    /// Starts the process.
+    fn spawn(self) -> std::io::Result<Child> {
+        self.0.spawn()
+    }
+}
+
 /// Keeps the console window hidden: the shell is a GUI process, and starting a
 /// console binary would otherwise flash a window on every probe.
 ///
 /// The non-Windows arm exists only so this crate's unit tests run on the Linux
 /// development machine; the product ships for Windows x64.
 #[cfg(windows)]
-fn hide_console(command: &mut Command) {
+fn hide_console(command: &mut Command) -> Spawnable<'_> {
     use std::os::windows::process::CommandExt;
 
     /// `CREATE_NO_WINDOW` from the Windows process creation flags.
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
     let _ = command.creation_flags(CREATE_NO_WINDOW);
+    Spawnable(command)
 }
 
 /// No console to hide outside Windows (tests only).
 #[cfg(not(windows))]
-const fn hide_console(_command: &mut Command) {}
+const fn hide_console(command: &mut Command) -> Spawnable<'_> {
+    Spawnable(command)
+}
 
 /// Waits for the child, killing it once the timeout expires.
 fn wait_with_timeout(child: &mut Child, timeout: Duration) -> Result<ExitStatus, FfmpegError> {
@@ -252,11 +268,9 @@ fn drain_capped<R: Read>(mut reader: R, limit: usize) -> (Vec<u8>, bool) {
             Ok(0) => break,
             Ok(read) => {
                 let room = limit.saturating_sub(kept.len());
-                if room > 0 {
-                    let take = read.min(room);
-                    if let Some(bytes) = chunk.get(..take) {
-                        kept.extend_from_slice(bytes);
-                    }
+                let take = read.min(room);
+                if let Some(bytes) = chunk.get(..take) {
+                    kept.extend_from_slice(bytes);
                 }
                 if read > room {
                     truncated = true;
@@ -309,10 +323,12 @@ pub fn read_lines<R: BufRead>(mut reader: R, mut on_line: impl FnMut(&str)) -> s
 /// Turns a capped byte line into text, dropping an incomplete trailing sequence.
 fn decode(bytes: &[u8], truncated: bool) -> String {
     let mut text = String::from_utf8_lossy(bytes).into_owned();
-    while truncated && text.ends_with('\u{fffd}') {
+    if truncated {
         // The cap can cut a multi-byte character in half; every replacement
         // character it produced belongs to the cut, not to the message.
-        let _removed = text.pop();
+        while text.ends_with('\u{fffd}') {
+            let _removed = text.pop();
+        }
     }
     text
 }
@@ -345,11 +361,69 @@ fn slow_command() -> Command {
 
 #[cfg(test)]
 mod tests {
-    use super::{ProbeRunner, drain_capped, interpret, read_lines};
+    use super::{
+        ProbeRunner, drain_capped, drain_tail, interpret, read_lines, slow_command,
+        wait_with_timeout,
+    };
     use crate::error::FfmpegError;
     use crate::tail::MAX_LINE_BYTES;
     use std::io::Cursor;
     use std::time::Duration;
+
+    /// Returns `Interrupted` once, then the payload: a pipe can do this.
+    struct InterruptedOnce {
+        /// Whether the interruption was already reported.
+        interrupted: bool,
+        /// Bytes handed out after the interruption.
+        payload: &'static [u8],
+    }
+
+    impl std::io::Read for InterruptedOnce {
+        fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+            if !self.interrupted {
+                self.interrupted = true;
+                return Err(std::io::Error::from(std::io::ErrorKind::Interrupted));
+            }
+            let length = self.payload.len().min(buffer.len());
+            if length == 0 {
+                return Ok(0);
+            }
+            if let Some(target) = buffer.get_mut(..length) {
+                target.copy_from_slice(&self.payload[..length]);
+            }
+            self.payload = &self.payload[length..];
+            Ok(length)
+        }
+    }
+
+    /// Fails once with a non-`Interrupted` error, then offers data.
+    ///
+    /// A correct drain stops at the error; one that retries every error would
+    /// return the payload instead, which is what the test detects.
+    struct FailingOnce {
+        /// Whether the failure was already reported.
+        failed: bool,
+        /// Bytes offered after the failure.
+        payload: &'static [u8],
+    }
+
+    impl std::io::Read for FailingOnce {
+        fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+            if !self.failed {
+                self.failed = true;
+                return Err(std::io::Error::from(std::io::ErrorKind::BrokenPipe));
+            }
+            let length = self.payload.len().min(buffer.len());
+            if length == 0 {
+                return Ok(0);
+            }
+            if let Some(target) = buffer.get_mut(..length) {
+                target.copy_from_slice(&self.payload[..length]);
+            }
+            self.payload = &self.payload[length..];
+            Ok(length)
+        }
+    }
 
     fn collect(input: &[u8]) -> Vec<String> {
         let mut lines = Vec::new();
@@ -473,24 +547,117 @@ mod tests {
     }
 
     #[test]
+    fn an_interrupted_read_is_retried() {
+        let reader = InterruptedOnce {
+            interrupted: false,
+            payload: b"after the interruption",
+        };
+
+        let (kept, truncated) = drain_capped(reader, 1_024);
+
+        assert_eq!(String::from_utf8_lossy(&kept), "after the interruption");
+        assert!(!truncated);
+    }
+
+    #[test]
+    fn the_output_caps_are_the_documented_sizes() {
+        assert_eq!(super::MAX_STDOUT_BYTES, 2_097_152);
+        assert_eq!(super::MAX_STDERR_BYTES, 65_536);
+    }
+
+    #[test]
+    fn an_interrupted_read_is_retried_in_the_tail_drain() {
+        let reader = InterruptedOnce {
+            interrupted: false,
+            payload: b"after the interruption",
+        };
+
+        let (kept, truncated) = drain_tail(reader, 1_024);
+
+        assert_eq!(String::from_utf8_lossy(&kept), "after the interruption");
+        assert!(!truncated);
+    }
+
+    #[test]
+    fn a_broken_pipe_stops_the_drain_instead_of_retrying() {
+        let reader = FailingOnce {
+            failed: false,
+            payload: b"must not be read",
+        };
+        let (kept, truncated) = drain_capped(reader, 1_024);
+
+        assert_eq!(kept, Vec::<u8>::new());
+        assert!(!truncated);
+    }
+
+    #[test]
+    fn a_broken_pipe_stops_the_tail_drain_instead_of_retrying() {
+        let reader = FailingOnce {
+            failed: false,
+            payload: b"must not be read",
+        };
+        let (kept, truncated) = drain_tail(reader, 1_024);
+
+        assert_eq!(kept, Vec::<u8>::new());
+        assert!(!truncated);
+    }
+
+    #[test]
+    fn an_exact_fit_is_not_truncated() {
+        let (kept, truncated) = drain_capped(Cursor::new(vec![b'a'; 10]), 10);
+
+        assert_eq!(kept.len(), 10);
+        assert!(!truncated, "a pipe that fits must not report truncation");
+    }
+
+    #[test]
+    fn one_byte_over_the_cap_is_truncated() {
+        let (kept, truncated) = drain_capped(Cursor::new(vec![b'a'; 11]), 10);
+
+        assert_eq!(kept.len(), 10);
+        assert!(truncated);
+    }
+
+    #[test]
+    fn an_exact_tail_fit_is_not_truncated() {
+        let (kept, truncated) = drain_tail(Cursor::new(vec![b'b'; 10]), 10);
+
+        assert_eq!(kept.len(), 10);
+        assert!(!truncated);
+    }
+
+    #[test]
+    fn one_byte_over_the_tail_cap_is_truncated() {
+        let (kept, truncated) = drain_tail(Cursor::new(vec![b'b'; 11]), 10);
+
+        assert_eq!(kept.len(), 10);
+        assert!(truncated);
+    }
+
+    #[test]
     fn a_hung_child_is_killed_and_reaped() {
-        let mut child = super::slow_command()
+        let started = std::time::Instant::now();
+        let mut child = slow_command()
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
             .spawn()
             .expect("the helper process starts");
 
-        let error = super::wait_with_timeout(&mut child, Duration::from_millis(100))
+        let error = wait_with_timeout(&mut child, Duration::from_millis(120))
             .expect_err("the child must be killed");
 
         assert!(matches!(error, FfmpegError::Timeout(_)), "{error:?}");
+        assert!(
+            started.elapsed() >= Duration::from_millis(100),
+            "the wait must actually elapse before killing"
+        );
     }
 
     #[test]
     fn a_drained_tail_keeps_the_last_bytes() {
         let input = b"first error\nsecond error";
 
-        let (kept, truncated) = super::drain_tail(Cursor::new(input), 10);
+        let (kept, truncated) = drain_tail(Cursor::new(input), 10);
 
         let text = String::from_utf8_lossy(&kept);
         assert_eq!(text.len(), 10);
