@@ -8,5 +8,6 @@
   "show_engine_info_gate1": true,
   "show_engine_info_gate2": true,
   "review_budget_usd": 2.0,
-  "reply_budget_usd": 0.2
+  "reply_budget_usd": 0.2,
+  "max_diff_lines": 6000
 }

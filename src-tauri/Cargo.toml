@@ -1,0 +1,29 @@
+[package]
+name = "ame-compression"
+version = "1.0.6"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "Tauri desktop shell for AmeCompression"
+keywords = ["compression", "tauri", "desktop"]
+categories = ["gui"]
+
+[lib]
+name = "ame_compression_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+tauri-plugin-notification = "2"
+serde = { version = "1", features = ["derive"] }
+parking_lot = { workspace = true }
+ame-core = { path = "../crates/core", version = "0.1.0" }
+
+[lints]
+workspace = true
