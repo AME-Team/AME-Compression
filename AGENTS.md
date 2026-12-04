@@ -19,15 +19,17 @@
 
 ## 1. プロジェクトのアイデンティティ (PROJECT IDENTITY)
 
-| 項目                       | 値                                                                             |
-| -------------------------- | ------------------------------------------------------------------------------ |
-| **名前**                   | AmeCompression (雨 Compression)                                                |
-| **目的**                   | FFmpeg を使用したビデオ (SVT-AV1) およびオーディオ (MP3) の圧縮                |
-| **技術スタック**           | Electron + React + TypeScript (フロントエンド) / Python + Flask (バックエンド) |
-| **リポジトリ**             | `tarminjapan/amecompression`                                                   |
-| **ライセンス**             | MIT                                                                            |
-| **Python バージョン**      | >= 3.10                                                                        |
-| **パッケージマネージャー** | `uv` (バックエンド), `npm` (フロントエンド)                                    |
+| 項目                       | 値                                                                     |
+| -------------------------- | ---------------------------------------------------------------------- |
+| **名前**                   | AmeCompression (雨 Compression)                                        |
+| **目的**                   | FFmpeg を使用したビデオ (SVT-AV1) およびオーディオ (MP3) の圧縮        |
+| **技術スタック**           | Tauri 2 + Rust (デスクトップ / バックエンド) / React + TypeScript (UI) |
+| **対応 OS**                | Windows x64 のみ（macOS / Linux は対象外）                             |
+| **リポジトリ**             | `tarminjapan/amecompression`                                           |
+| **ライセンス**             | MIT                                                                    |
+| **Rust バージョン**        | 1.100.1（`rust-toolchain.toml` で固定）                                |
+| **Python バージョン**      | >= 3.10（移行完了までの保守のみ。新機能は Rust 側に実装する）          |
+| **パッケージマネージャー** | `cargo` (Rust), `npm` (フロントエンド), `uv` (Python・保守のみ)        |
 
 ---
 
@@ -35,41 +37,53 @@
 
 ```text
 AmeCompression/
-├── frontend/                  # Electron + React + Vite
-│   ├── electron/              #   Electron メイン＆プリロードスクリプト
-│   ├── src/
-│   │   ├── components/        #   Layout, Sidebar, FloatingBar, ProgressPanel
-│   │   ├── views/             #   MediaView, SettingsView
-│   │   ├── hooks/             #   useJobs (ジョブステータスのポーリング)
-│   │   ├── services/          #   api.ts (Axios → Flask)
-│   │   ├── types/             #   TypeScript 型定義
-│   │   ├── i18n/              #   en.json, ja.json 翻訳ファイル
-│   │   ├── profiles.ts        #   圧縮プロファイルプリセット
-│   │   └── App.tsx             #   ルートコンポーネント、状態管理
-│   └── package.json
-│
-├── backend/                   # Python パッケージ
-│   ├── api/                   #   Flask REST API
-│   │   ├── app.py             #     Flask アプリファクトリ、CORS、ブループリント登録
-│   │   ├── config.py          #     Flask 設定 (dev/prod/test)
-│   │   ├── job_runner.py      #     バックグラウンドジョブ実行エンジン
-│   │   └── blueprints/        #     jobs, media, settings エンドポイント
-│   ├── video.py               #   ビデオ圧縮 (SVT-AV1 via FFmpeg)
-│   ├── audio.py               #   オーディオ圧縮 (MP3 via FFmpeg)
-│   ├── ffmpeg.py              #   FFmpeg/ffprobe の検出とメディア情報取得
-│   ├── volume.py              #   音量の分析とノーマライズ
-│   ├── config.py              #   コーデック定数、解像度制限、ファイル拡張子
-│   ├── models.py              #   データクラス: パラメータ、結果、進捗イベント
-│   ├── progress_handler.py    #   FFmpeg 出力パーサー、キャンセル制御
-│   ├── settings.py            #   永続的な設定管理（JSON、クロスプラットフォーム）
-│   └── utils.py               #   ビットレート解析、解像度スケーリング
-│
-├── tests/                     # pytest テストスイート
-├── scripts/                   # ビルド＆ユーティリティスクリプト
+├── Cargo.toml                 # Cargo workspace（全 crate が [lints] workspace = true）
+├── rust-toolchain.toml        # ツールチェーン固定（1.100.1 + clippy/rustfmt/llvm-tools）
+├── clippy.toml                # clippy のしきい値・禁止 API
+├── deny.toml                  # ライセンス / 脆弱性 / 依存元の検査
+├── rustfmt.toml
+├── crates/
+│   ├── core/                  # UI 非依存の純粋ロジック
+│   │   └── src/
+│   │       ├── config.rs      #   定数（backend/config.py と同期）
+│   │       ├── bitrate.rs     #   ビットレート文字列の解析
+│   │       ├── resolution.rs  #   アスペクト比を保つ解像度スケーリング
+│   │       └── target.rs      #   目標サイズ → 2 パスビットレート予算
+│   └── ffmpeg/                # Phase 2 で追加（ffprobe / -progress / キャンセル）
+├── src-tauri/                 # Phase 1 で追加（#[tauri::command], ジョブキュー, 設定）
+│   └── binaries/              #   最小構成 FFmpeg（sidecar, Phase 4）
+├── frontend/                  # React + TypeScript + Vite + Tailwind（UI は維持）
+│   ├── electron/              #   Phase 1 で削除する Electron シェル
+│   └── src/
+│       ├── components/        #   Layout, Sidebar, FloatingBar, ProgressPanel
+│       ├── views/             #   MediaView, SettingsView
+│       ├── hooks/             #   useJobs（Phase 2 で invoke / イベントへ移行）
+│       ├── services/          #   api.ts（Phase 2 で @tauri-apps/api へ移行）
+│       ├── types/             #   TypeScript 型定義（ts-rs で生成予定）
+│       ├── i18n/              #   en.json, ja.json
+│       └── profiles.ts        #   圧縮プロファイルプリセット
+├── backend/                   # Python + Flask（移行完了まで保守のみ・新機能禁止）
+├── tests/                     # pytest（移行完了まで保守のみ）
+├── scripts/                   # ビルド＆ユーティリティ（抑制コメント検査を含む）
 ├── documents/                 # 移行ガイド、仕様書
-├── pyproject.toml             # バックエンド設定 (ruff, pyright, mypy, pytest)
 └── AGENTS.md                  # ← 現在地
 ```
+
+### 2.1 移行ステータスと移行中のルール（#289）
+
+`Electron + Flask` から `Tauri 2 + Rust`（Windows x64専用）への移行中です。現在のフェーズと、移行中に守るルールは次のとおりです。
+
+- **Phase 1（進行中）:** Cargo workspaceと #290の品質ゲート、`AGENTS.md` の更新、`src-tauri/` の追加、Electronの削除。Pythonバックエンドはsidecarとして起動してよい。
+- **Phase 2:** `crates/ffmpeg`（sidecar解決、FFprobe JSON、`-progress pipe:1`、キャンセル、末尾ログ）と `src-tauri` のジョブキュー・設定・進捗イベント。フロントエンドを `invoke` / イベントへ切り替える。
+- **Phase 3:** `size_target` / `ffmpeg` / `analyzer` / `volume` / `video` / `audio` を `crates/core` / `crates/ffmpeg` へ移植し、pytestのケースをRustのテストへ移す。FFmpegコマンドはPython版とのスナップショットテストで一致を確認する。
+- **Phase 4:** Pythonバックエンド・PyInstaller・Electronを削除し、CIをRust + フロントエンド構成へ切り替える。#288の最小FFmpegを同梱したNSIS / MSIインストーラーを作る。
+
+移行中のルール：
+
+- **新機能は Rust 側（`crates/*` または `src-tauri`）に実装する。** Pythonバックエンドは移行完了までの保守（バグ修正・#287のような移行前提の修正）のみ。
+- **Rust コードは #290 のゲートをすべて通過させる。** 最初のコードから例外を作らない（`#[allow]` 禁止、`#[expect]` は `reason` 必須）。
+- Windows以外のOS分岐（`#[cfg(target_os = ...)]`、`process.platform`）を持ち込まない。WebViewはWebView2のみを前提にする。
+- `AGENTS.md` のフェーズ表記は、各フェーズの完了時に同じPRで更新する。
 
 ---
 
@@ -125,6 +139,15 @@ x = risky()  # type: ignore
 /* eslint-disable */
 ```
 
+```rust
+// ❌ 絶対に禁止
+#[allow(clippy::unwrap_used)]
+let value = something().unwrap();
+
+// ✅ 唯一の許可される形: 理由を必ず書く
+#[expect(clippy::disallowed_methods, reason = "FFmpeg の起動はこのラッパーだけが行う")]
+```
+
 **型エラーやリント警告が発生した場合は、その根本原因を修正してください。** コードを再構築する、`frontend/src/types/index.ts` や `backend/models.py` の型定義を修正する、あるいはコードを書き直してください。
 
 エラー抑制コメントを使用するいかなる理由も認められません。
@@ -153,11 +176,11 @@ x = risky()  # type: ignore
 
 生成するすべてのコードは、以下のすべてをクリアしなければなりません：
 
-- [ ] **リントエラーなし:** `ruff check` / `eslint --max-warnings=0` — 警告ゼロ、エラーゼロ
-- [ ] **フォーマットエラーなし:** `ruff format --check` / `prettier --check` — 差分ゼロ
+- [ ] **リントエラーなし:** `ruff check` / `eslint --max-warnings=0` / `cargo clippy -D warnings` — 警告ゼロ、エラーゼロ
+- [ ] **フォーマットエラーなし:** `ruff format --check` / `prettier --check` / `cargo fmt --check` — 差分ゼロ
 - [ ] **型エラーなし:** `pyright --warnings` / `tsc --noEmit` — エラーゼロ、警告ゼロ
-- [ ] **テスト通過:** `pytest tests -v` / 関連するフロントエンドテストの合格
-- [ ] **エラー抑制コメントなし:** `# type: ignore`, `# noqa`, `eslint-disable`, `@ts-ignore` がゼロであること
+- [ ] **テスト通過:** `pytest tests -v` / `cargo nextest run --workspace` / 関連するフロントエンドテストの合格
+- [ ] **エラー抑制コメントなし:** `# type: ignore`, `# noqa`, `eslint-disable`, `@ts-ignore`, `#[allow]` がゼロであること
 - [ ] **国際化 (i18n) の完了:** 新しく追加されたすべての表示文字列が `en.json` と `ja.json` の両方に定義されていること
 - [ ] **エラーハンドリング:** 外部呼び出し（サブプロセス、HTTP、ファイルI/O）はすべてtry-except等で囲み、個別の例外処理を行うこと
 - [ ] **クラッシュ防止:** 破損した入力、ファイル欠落、各種エッジケースに対するロジックが考慮されていること
@@ -175,6 +198,18 @@ uv run pytest tests -v
 cd frontend && npm run lint:strict
 cd frontend && npm run format:check
 cd frontend && npm run typecheck
+
+# Rust（`.github/workflows/rust.yml` と同じゲート）
+cargo fmt --all --check
+cargo clippy --workspace --all-targets --all-features -- -D warnings
+RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --document-private-items
+cargo deny check
+cargo machete
+cargo nextest run --workspace
+cargo llvm-cov nextest --workspace --fail-under-lines 85
+cargo llvm-cov nextest -p ame-core --fail-under-lines 95
+# PR の差分だけを対象にするミューテーションテスト（bash）
+cargo mutants --in-diff <(git diff origin/main...HEAD)
 ```
 
 **コードを完了とするには、これらすべてがエラーや警告なしでパスしている必要があります。**
@@ -222,13 +257,25 @@ cd frontend && npm run typecheck
 - **CSS:** スコープされたコンポーネントCSSを使用。`App.css` および `index.css` の既存クラス命名パターンに従うこと
 - **API 呼び出し:** `services/api.ts` で定義されている共有 `api` Axiosインスタンスを使用し、必ずエラーハンドリングを行うこと
 
-### 6.3 Git 規約
+### 6.3 Rust (バックエンド / crates)
+
+- **エディション:** 2024。`rust-toolchain.toml` のツールチェーン（1.100.1）以外でビルドしない
+- **フォーマット:** `rustfmt`（`rustfmt.toml`、最大行長100、Unix改行）
+- **lint:** workspaceの `[workspace.lints]` を全crateが継承する。`unsafe_code` はforbid、panicを生むAPI（`unwrap` / `expect` / `panic!` / 添字アクセス）と `as` 変換・整数の直接演算はdeny
+- **エラー処理:** 失敗しうる公開関数は `Result` を返し、`# Errors` をdocコメントに書く。ユーザー向けメッセージは日本語で、Python版と同一の文言を保つ
+- **数値:** 整数演算は `checked_*` / `saturating_*` を使う。浮動小数点の比較は誤差を許容する（`float_cmp` はdeny）
+- **ドキュメント:** 公開・非公開を問わずすべての項目にdocコメントを書く（`missing_docs` / `missing_docs_in_private_items`）
+- **ログ:** `println!` / `eprintln!` / `dbg!` は禁止。`tracing` を使う
+- **テスト:** `#[cfg(test)] mod tests` の中に書く（`tests_outside_test_module`）。カバレッジ下限は `crates/core` 95%、workspace全体85%
+- **命名規則:** 関数/変数 `snake_case`、型 `PascalCase`、定数 `UPPER_SNAKE_CASE`（Rust標準に従う）
+
+### 6.4 Git 規約
 
 - **ブランチ名:** `feature/<説明>`, `fix/<説明>`, `refactor/<説明>`
 - **コミットメッセージ:** 命令形、簡潔に記述（例： `feat: add audio denoise slider`, `fix: handle corrupt file input`）
 - **PRの範囲:** 1つのPRにつき1つの機能または修正に絞ること。焦点を絞って維持する
 
-### 6.4 言語とコミュニケーション規約
+### 6.5 言語とコミュニケーション規約
 
 - **デフォルト言語:** PRの説明、PRコメント、Issueの説明、およびAIエージェントのレビュー結果は**日本語** (`ja`) で生成すること。
 - **ユーザーとの対話:** ユーザーに対するすべての説明、進捗状況の更新、およびコード変更の報告は**日本語**で記述すること。

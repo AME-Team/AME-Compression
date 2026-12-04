@@ -68,8 +68,31 @@ repos:
         entry: python scripts/check_suppression_comments.py
         language: system
         pass_filenames: true
-        types_or: [python, ts, tsx, javascript, jsx, markdown, yaml, toml, json]
+        types_or: [python, ts, tsx, javascript, jsx, rust, markdown, yaml, toml, json]
         always_run: false
+
+  # ===========================================================================
+  # 1b. Rust — mirrors the `Rust` workflow gate (issue #290)
+  # ===========================================================================
+  # Local rule: the Rust workspace must be formatted and free of clippy
+  # warnings before it is committed. `cargo clippy --workspace` becomes
+  # Windows-only once `src-tauri` exists (Tauri needs the Windows SDK); until
+  # then the platform-independent `ame-core` crate is enough here, and the
+  # Windows CI runs the whole workspace.
+  - repo: local
+    hooks:
+      - id: rust-fmt
+        name: "rust: cargo fmt --check"
+        entry: cargo fmt --all -- --check
+        language: system
+        files: \.rs$
+        pass_filenames: false
+      - id: rust-clippy
+        name: "rust: cargo clippy (deny warnings)"
+        entry: cargo clippy -p ame-core --all-targets --all-features -- -D warnings
+        language: system
+        files: \.rs$
+        pass_filenames: false
 
   # ===========================================================================
   # 2. Generic file hygiene (whitespace, line endings, file size, ...)

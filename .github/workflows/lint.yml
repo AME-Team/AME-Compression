@@ -52,6 +52,9 @@ jobs:
       - name: Set up Python
         run: uv python install 3.12
 
+      - name: Install the pinned Rust toolchain
+        run: rustup show
+
       - name: Install Python dependencies
         run: uv sync --extra dev
 

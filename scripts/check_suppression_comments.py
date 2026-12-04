@@ -13,12 +13,19 @@ SUPPRESSION_PATTERNS = [
     re.compile(r"@ts-(ignore|nocheck)", re.IGNORECASE),
 ]
 
+# Rust suppresses lint warnings with attributes instead of comments. `#[allow]`
+# is forbidden outright (clippy::allow_attributes enforces the same rule); an
+# `#[expect]` must carry a `reason` so the justification is reviewable.
+RUST_ALLOW_PATTERN = re.compile(r"#!?\[\s*allow\s*\(")
+RUST_UNSAFE_PATTERN = re.compile(r"\bunsafe\b\s*(?:\{|fn\b|impl\b|trait\b|extern\b)")
+
 # Files/Directories to ignore
 IGNORE_PATHS = {
     ".git",
     ".venv",
     "node_modules",
     "dist",
+    "target",
     "__pycache__",
     "uv.lock",
     "package-lock.json",
@@ -40,10 +47,53 @@ def should_ignore(path: Path) -> bool:
     return any(part in IGNORE_PATHS for part in path.parts)
 
 
+def _expect_attribute_has_reason(content: str, start: int) -> bool:
+    """Whether the `#[expect(` attribute starting at `start` names a reason."""
+    depth = 0
+    for index in range(start, len(content)):
+        char = content[index]
+        if char == "(":
+            depth += 1
+        elif char == ")":
+            depth -= 1
+            if depth == 0:
+                attribute = content[start:index]
+                return re.search(r"\breason\s*=", attribute) is not None
+    return False
+
+
+def check_rust(file_path: Path, content: str) -> int:
+    """Rust-specific suppression checks: allow, expect without reason, unsafe."""
+    errors = 0
+    lines = content.splitlines()
+    for number, line in enumerate(lines, 1):
+        stripped = line.lstrip()
+        if stripped.startswith("//"):
+            continue
+        if RUST_ALLOW_PATTERN.search(line):
+            print(f"Error: `#[allow]` is forbidden in {file_path}:{number}")
+            print('  Use `#[expect(lint, reason = "...")]` with a justification.')
+            errors += 1
+        if RUST_UNSAFE_PATTERN.search(line):
+            previous = lines[number - 2].strip() if number >= 2 else ""
+            if "SAFETY:" not in line and "SAFETY:" not in previous:
+                print(f"Error: `unsafe` without a SAFETY comment in {file_path}:{number}")
+                errors += 1
+    for match in re.finditer(r"#!?\[expect\(", content):
+        if _expect_attribute_has_reason(content, match.start()):
+            continue
+        number = content.count("\n", 0, match.start()) + 1
+        print(f"Error: `#[expect]` without `reason` in {file_path}:{number}")
+        errors += 1
+    return errors
+
+
 def check_file(file_path: Path) -> int:
     errors = 0
     try:
         content = file_path.read_text(encoding="utf-8")
+        if file_path.suffix.lower() == ".rs":
+            errors += check_rust(file_path, content)
         for i, line in enumerate(content.splitlines(), 1):
             for pattern in SUPPRESSION_PATTERNS:
                 if pattern.search(line):

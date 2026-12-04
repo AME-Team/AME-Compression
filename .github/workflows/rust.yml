@@ -1,0 +1,94 @@
+# =============================================================================
+# Rust gate — issue #290
+# =============================================================================
+# Every check below is mandatory: a pull request that fails any step cannot
+# merge. The gate is deliberately strict (deny on pedantic + nursery + a large
+# restriction set) so that warnings never accumulate; see `Cargo.toml`
+# (`[workspace.lints]`) and `clippy.toml` for the source of truth.
+#
+# Windows x64 is the only supported target of the Tauri 2 migration (#289), so
+# the whole gate runs on `windows-latest` only.
+# =============================================================================
+
+name: Rust
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: rust-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  rust-gate:
+    name: rust gate (windows-latest)
+    runs-on: windows-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Install the pinned toolchain
+        run: rustup show
+
+      - name: Cache cargo registry and build output
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> target"
+
+      - name: Install gate tools
+        uses: taiki-e/install-action@v2
+        with:
+          tool: nextest,cargo-deny,cargo-machete,cargo-llvm-cov,cargo-mutants
+
+      - name: Formatting
+        run: cargo fmt --all --check
+
+      - name: Clippy (deny warnings)
+        run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+
+      - name: Documentation (deny warnings)
+        run: RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --document-private-items --locked
+
+      - name: Dependency licences, advisories, sources
+        run: cargo deny check
+
+      - name: Unused dependencies
+        run: cargo machete
+
+      - name: Tests
+        run: cargo nextest run --workspace --locked
+
+      - name: Coverage — workspace at least 85% of lines
+        run: cargo llvm-cov nextest --workspace --locked --fail-under-lines 85
+
+      - name: Coverage — ame-core at least 95% of lines
+        run: cargo llvm-cov nextest -p ame-core --locked --fail-under-lines 95
+
+      - name: Mutation testing (changed code only)
+        if: github.event_name == 'pull_request'
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --depth=1 origin "${{ github.base_ref }}"
+          git diff --name-only "origin/${{ github.base_ref }}...HEAD" > changed-files.txt
+          # Skip the expensive mutant run when the PR touches no Rust at all
+          # (docs, CI, frontend). A Rust change still runs the full diff gate.
+          if ! grep -qE '^(crates/|src-tauri/|Cargo\.(toml|lock)$|rust-toolchain\.toml$|clippy\.toml$|deny\.toml$)' changed-files.txt; then
+            echo "No Rust changes in this PR; skipping mutation testing."
+            exit 0
+          fi
+          git diff "origin/${{ github.base_ref }}...HEAD" > pr.diff
+          cargo mutants --in-diff pr.diff --workspace

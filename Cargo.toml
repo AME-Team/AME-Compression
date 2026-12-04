@@ -1,0 +1,95 @@
+[workspace]
+members = ["crates/core"]
+resolver = "3"
+
+[workspace.package]
+edition = "2024"
+rust-version = "1.100"
+license = "MIT"
+repository = "https://github.com/tarminjapan/AmeCompression"
+authors = ["AME Team"]
+
+[workspace.dependencies]
+num-traits = { version = "0.2", default-features = false }
+
+# The gate below is issue #290: every crate inherits it with
+# `[lints] workspace = true`. Nothing in this workspace may relax it with an
+# attribute; use `#[expect(lint, reason = "...")]` for a locally justified
+# exception, and only after the alternative has been ruled out.
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "deny"
+unreachable_pub = "deny"
+unused_qualifications = "deny"
+unused_results = "deny"
+rust_2018_idioms = { level = "deny", priority = -1 }
+elided_lifetimes_in_paths = "deny"
+let_underscore_drop = "deny"
+trivial_casts = "deny"
+trivial_numeric_casts = "deny"
+unused_import_braces = "deny"
+unused_lifetimes = "deny"
+unused_macro_rules = "deny"
+variant_size_differences = "deny"
+missing_debug_implementations = "deny"
+unknown_lints = "deny"
+renamed_and_removed_lints = "deny"
+
+[workspace.lints.clippy]
+all = { level = "deny", priority = -1 }
+pedantic = { level = "deny", priority = -1 }
+nursery = { level = "deny", priority = -1 }
+cargo = { level = "deny", priority = -1 }
+# Tauri's dependency tree always contains several versions of the same crate.
+multiple_crate_versions = "allow"
+# Panic-free code.
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+indexing_slicing = "deny"
+todo = "deny"
+unimplemented = "deny"
+unreachable = "deny"
+unwrap_in_result = "deny"
+panic_in_result_fn = "deny"
+# Numeric correctness (file sizes and bitrates are user input).
+arithmetic_side_effects = "deny"
+as_conversions = "deny"
+float_cmp = "deny"
+float_cmp_const = "deny"
+integer_division = "deny"
+lossy_float_literal = "deny"
+# Byte slicing would split UTF-8 (the UI messages are Japanese).
+string_slice = "deny"
+# Suppression policy: `#[allow]` is forbidden, `#[expect]` needs a reason.
+allow_attributes = "deny"
+allow_attributes_without_reason = "deny"
+# No stray debugging output; logging goes through `tracing`.
+dbg_macro = "deny"
+print_stdout = "deny"
+print_stderr = "deny"
+use_debug = "deny"
+# Documentation.
+missing_docs_in_private_items = "deny"
+missing_assert_message = "deny"
+missing_errors_doc = "deny"
+missing_panics_doc = "deny"
+# Structural hygiene.
+wildcard_enum_match_arm = "deny"
+shadow_unrelated = "deny"
+shadow_reuse = "deny"
+clone_on_ref_ptr = "deny"
+exit = "deny"
+mem_forget = "deny"
+let_underscore_must_use = "deny"
+str_to_string = "deny"
+tests_outside_test_module = "deny"
+if_then_some_else_none = "deny"
+rc_mutex = "deny"
+verbose_file_reads = "deny"
+create_dir = "deny"
+empty_structs_with_brackets = "deny"
+self_named_module_files = "deny"
+
+[profile.release]
+overflow-checks = true

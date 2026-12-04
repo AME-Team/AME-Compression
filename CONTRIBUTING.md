@@ -6,7 +6,8 @@ AmeCompressionへの貢献に関心を持っていただき、ありがとうご
 
 ### 前提条件
 
-- Python 3.10以降
+- Rust 1.100.1（`rust-toolchain.toml` で固定。`rustup` があれば初回ビルド時に自動導入されます）
+- Python 3.10以降（移行完了までの保守用）
 - [uv](https://docs.astral.sh/uv/) パッケージマネージャー
 - FFmpeg（圧縮機能のテスト用）
 - Git
@@ -30,23 +31,16 @@ uv run pre-commit install --install-hooks -t pre-commit -t commit-msg -t pre-pus
 
 ```text
 AmeCompression/
-├── frontend/               # Electron + React インターフェース
+├── crates/core/            # UI 非依存の純粋ロジック (Rust)
+├── crates/ffmpeg/          # FFmpeg の起動・進捗・キャンセル (Rust, Phase 2)
+├── src-tauri/              # Tauri 2 のシェルとコマンド (Rust, Phase 1)
+├── frontend/               # React + TypeScript インターフェース
 │   ├── src/                # React ソースコード
-│   ├── electron/           # Electron メイン/プリロードスクリプト
-│   └── package.json        # フロントエンドの依存関係
-├── backend/                # バックエンドパッケージ (エンジン & API)
-│   ├── api/                # Flask REST API
-│   ├── cli.py              # CLI インターフェース
-│   ├── config.py           # 設定定数
-│   ├── ffmpeg.py           # FFmpeg の検出とメディア情報
-│   ├── video.py            # 動画圧縮
-│   ├── audio.py            # 音声圧縮
-│   ├── volume.py           # 音量の分析と調整
-│   └── utils.py            # 共通ユーティリティ関数
-├── tests/                  # テストファイル (pytest)
+│   └── electron/           # 削除予定の Electron シェル
+├── backend/                # Python バックエンド (移行完了まで保守のみ)
+├── tests/                  # pytest (移行完了まで保守のみ)
 ├── scripts/                # ビルドおよびユーティリティスクリプト
-├── AmeCompression.spec     # PyInstaller スペックファイル
-└── pyproject.toml          # バックエンドプロジェクト設定
+└── Cargo.toml              # Cargo workspace と lint ゲート
 ```
 
 ## 開発フロー
@@ -86,7 +80,19 @@ cd frontend && npm run lint:strict
 
 # フロントエンド: フォーマットチェック
 cd frontend && npm run format:check
+
+# Rust: フォーマット / lint / doc
+cargo fmt --all --check
+cargo clippy --workspace --all-targets --all-features -- -D warnings
+RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --document-private-items
+
+# Rust: テストとカバレッジ（crates/core は 95% 以上）
+cargo nextest run --workspace
+cargo llvm-cov nextest --workspace --fail-under-lines 85
+cargo llvm-cov nextest -p ame-core --fail-under-lines 95
 ```
+
+Rustのゲートは `.github/workflows/rust.yml`（`windows-latest`）と同一です。`#[allow]` は禁止で、抑制が必要な場合は `#[expect(lint, reason = "...")]` を使ってください。`scripts/check_suppression_comments.py` がpre-commitで検査します。
 
 ### 4. コミットとプッシュ
 
