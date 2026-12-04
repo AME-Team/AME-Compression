@@ -61,10 +61,12 @@ impl ProgressParser {
         let Some((key, value)) = line.split_once('=') else {
             return Ok(None);
         };
+        // Windows pipes CRLF through `pipe:1`; the status must still match.
+        let trimmed = value.trim_end_matches(['\r', '\n']);
         match key {
-            "frame" => self.frame = parse_u64(value),
-            "out_time_us" | "out_time_ms" => self.out_time_us = parse_u64(value),
-            "progress" => return self.close_block(value),
+            "frame" => self.frame = parse_u64(trimmed),
+            "out_time_us" | "out_time_ms" => self.out_time_us = parse_u64(trimmed),
+            "progress" => return self.close_block(trimmed),
             _ => {}
         }
         Ok(None)
@@ -228,6 +230,38 @@ mod tests {
             .expect_err("must fail");
 
         assert!(matches!(error, FfmpegError::Progress(_)), "{error:?}");
+    }
+
+    #[test]
+    fn a_crlf_block_closes_like_an_lf_block() {
+        let mut parser = ProgressParser::new();
+
+        let updates = feed(
+            &mut parser,
+            &[
+                "frame=7\r\n",
+                "out_time_ms=2000\r\n",
+                "progress=continue\r\n",
+            ],
+        );
+
+        assert_eq!(
+            updates,
+            vec![ProgressUpdate {
+                frame: Some(7),
+                out_time_us: Some(2_000),
+                finished: false
+            }]
+        );
+    }
+
+    #[test]
+    fn the_end_status_is_recognised_with_a_trailing_carriage_return() {
+        let mut parser = ProgressParser::new();
+
+        let updates = feed(&mut parser, &["frame=9\r", "progress=end\r"]);
+
+        assert!(updates.first().is_some_and(|update| update.finished));
     }
 
     #[test]

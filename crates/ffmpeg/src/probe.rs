@@ -79,10 +79,31 @@ struct RawStream {
     pix_fmt: Option<String>,
     /// Rational average frame rate, e.g. `30000/1001`.
     avg_frame_rate: Option<String>,
+    /// Rational base frame rate, used when the average is unusable.
+    r_frame_rate: Option<String>,
     /// Sample rate as a decimal string, audio only.
     sample_rate: Option<String>,
     /// Channel count, audio only.
     channels: Option<u8>,
+    /// Stream flags; `attached_pic` marks embedded cover art.
+    disposition: Option<RawDisposition>,
+}
+
+/// The stream flags ffprobe reports.
+#[derive(Debug, Deserialize)]
+struct RawDisposition {
+    /// 1 when the stream is cover art attached to an audio file.
+    attached_pic: Option<u8>,
+}
+
+impl RawStream {
+    /// Whether this stream is embedded cover art rather than real video.
+    fn is_cover_art(&self) -> bool {
+        self.disposition
+            .as_ref()
+            .and_then(|disposition| disposition.attached_pic)
+            .is_some_and(|attached| attached != 0)
+    }
 }
 
 /// Parses the ffprobe document.
@@ -99,7 +120,7 @@ pub fn parse_probe(json: &str) -> Result<MediaProbe, FfmpegError> {
     let video = document
         .streams
         .iter()
-        .find(|stream| stream.codec_type.as_deref() == Some("video"))
+        .find(|stream| stream.codec_type.as_deref() == Some("video") && !stream.is_cover_art())
         .map(video_stream)
         .transpose()?;
     let audio = document
@@ -115,7 +136,7 @@ pub fn parse_probe(json: &str) -> Result<MediaProbe, FfmpegError> {
                 .format
                 .as_ref()
                 .and_then(|format| format.duration.as_deref()),
-        )?,
+        ),
         video,
         audio,
     })
@@ -131,7 +152,7 @@ fn video_stream(raw: &RawStream) -> Result<VideoStream, FfmpegError> {
     let height = raw.height.unwrap_or(0_u32);
     if width == 0 || height == 0 {
         return Err(FfmpegError::Probe(format!(
-            "動画ストリームの解像度を取得できませんでした（codec={codec}）"
+            "動画ストリームの解像度を取得できませんでした: codec={codec}"
         )));
     }
     Ok(VideoStream {
@@ -139,7 +160,14 @@ fn video_stream(raw: &RawStream) -> Result<VideoStream, FfmpegError> {
         width,
         height,
         pixel_format: raw.pix_fmt.clone(),
-        frame_rate: raw.avg_frame_rate.as_deref().and_then(parse_frame_rate),
+        // The average rate is the one to show: on VFR files ffmpeg reports the
+        // base rate (e.g. 15/1) while the real average is 900/59, and the
+        // snapshots compare against the average.
+        frame_rate: raw
+            .avg_frame_rate
+            .as_deref()
+            .and_then(parse_frame_rate)
+            .or_else(|| raw.r_frame_rate.as_deref().and_then(parse_frame_rate)),
     })
 }
 
@@ -164,16 +192,16 @@ fn audio_stream(raw: &RawStream) -> Result<AudioStream, FfmpegError> {
 }
 
 /// Converts an ffprobe duration string (`12.345678`) to milliseconds.
-fn parse_duration(raw: Option<&str>) -> Result<Option<u64>, FfmpegError> {
-    let Some(text) = raw else { return Ok(None) };
-    let seconds = text
-        .parse::<f64>()
-        .map_err(|_error| FfmpegError::Number(format!("duration={text}")))?;
-    let duration = std::time::Duration::try_from_secs_f64(seconds)
-        .map_err(|_error| FfmpegError::Number(format!("duration={text}")))?;
-    let millis = u64::try_from(duration.as_millis())
-        .map_err(|_error| FfmpegError::Number(format!("duration={text}")))?;
-    Ok(Some(millis))
+///
+/// ffprobe writes `N/A` for a damaged or still-growing file and can print a
+/// negative value for a broken index; both mean "unknown", not "fail".
+fn parse_duration(raw: Option<&str>) -> Option<u64> {
+    let seconds = raw?.trim().parse::<f64>().ok()?;
+    if seconds <= 0.0 {
+        return None;
+    }
+    let duration = std::time::Duration::try_from_secs_f64(seconds).ok()?;
+    u64::try_from(duration.as_millis()).ok()
 }
 
 /// Converts a rational frame rate (`30000/1001`) to frames per second.
@@ -264,12 +292,37 @@ mod tests {
     }
 
     #[test]
-    fn a_duration_that_is_not_a_number_is_reported() {
-        let json = r#"{"streams": [], "format": {"duration": "soon"}}"#;
+    fn an_unreadable_duration_becomes_unknown() {
+        for duration in ["soon", "N/A", "-1.0", "0"] {
+            let json = format!(r#"{{"streams": [], "format": {{"duration": "{duration}"}}}}"#);
 
-        let error = parse_probe(json).expect_err("a non-numeric duration must fail");
+            let probe = parse_probe(&json).expect("the document is still readable");
 
-        assert!(matches!(error, FfmpegError::Number(_)), "{error:?}");
+            assert_eq!(
+                probe.duration_ms, None,
+                "duration {duration} must be unknown"
+            );
+        }
+    }
+
+    #[test]
+    fn cover_art_is_not_treated_as_a_video_stream() {
+        let json = r#"{
+            "streams": [
+                {"codec_type": "video", "codec_name": "mjpeg", "width": 600, "height": 600,
+                 "disposition": {"attached_pic": 1}},
+                {"codec_type": "audio", "codec_name": "aac", "sample_rate": "44100", "channels": 2}
+            ],
+            "format": {"duration": "180.0"}
+        }"#;
+
+        let probe = parse_probe(json).expect("the fixture is valid");
+
+        assert_eq!(
+            probe.video, None,
+            "cover art must not become the video stream"
+        );
+        assert_eq!(probe.audio.expect("audio stream").codec, "aac");
     }
 
     #[test]
@@ -280,6 +333,30 @@ mod tests {
         let error = parse_probe(json).expect_err("a non-numeric sample rate must fail");
 
         assert!(matches!(error, FfmpegError::Number(_)), "{error:?}");
+    }
+
+    #[test]
+    fn the_base_frame_rate_is_used_when_the_average_is_unusable() {
+        let json = r#"{"streams": [{"codec_type": "video", "codec_name": "h264", "width": 1280,
+            "height": 720, "avg_frame_rate": "0/0", "r_frame_rate": "25/1"}]}"#;
+
+        let probe = parse_probe(json).expect("the fixture is valid");
+
+        assert_eq!(probe.video.and_then(|video| video.frame_rate), Some(25.0));
+    }
+
+    #[test]
+    fn the_average_frame_rate_wins_over_the_base_rate() {
+        let json = r#"{"streams": [{"codec_type": "video", "codec_name": "h264", "width": 1280,
+            "height": 720, "avg_frame_rate": "900/59", "r_frame_rate": "15/1"}]}"#;
+
+        let probe = parse_probe(json).expect("the fixture is valid");
+
+        let rate = probe
+            .video
+            .and_then(|video| video.frame_rate)
+            .expect("a rate");
+        assert!((rate - 15.25).abs() < 0.01, "rate was {rate}");
     }
 
     #[test]
