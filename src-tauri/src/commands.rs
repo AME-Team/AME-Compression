@@ -42,10 +42,6 @@ pub const fn get_api_url() -> &'static str {
 
 /// Returns the current backend status.
 #[tauri::command]
-#[expect(
-    clippy::needless_pass_by_value,
-    reason = "Tauri injects command arguments by value"
-)]
 #[must_use]
 pub async fn get_backend_status(app: AppHandle) -> BackendStatus {
     let (running, error) = {
