@@ -80,6 +80,10 @@ jobs:
         with:
           node-version: 22
 
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+
       - name: Run helper tests
         working-directory: frontend
         run: npm run test

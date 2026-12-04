@@ -257,6 +257,9 @@
     "loading": "Loading..."
   },
   "errors": {
+    "backend_restart_failed_title": "Could not restart the backend",
+    "backend_restart_failed_message": "The restart failed. Close the app and open it again.",
+    "file_picker_failed": "Could not open the file picker. Please try again.",
     "ffmpeg_not_found": "FFmpeg not found. Please install FFmpeg or set the path in Settings.",
     "invalid_file": "Unsupported file format: {{extension}}",
     "input_not_found": "Input file not found: {{path}}",
