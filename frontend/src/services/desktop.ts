@@ -45,6 +45,13 @@ const desktopGlobal = (): DesktopGlobal => globalThis as typeof globalThis & Des
 
 const isTauri = (): boolean => '__TAURI_INTERNALS__' in desktopGlobal()
 
+/**
+ * Normalises a dialog result. Tauri returns `null` when the dialog is
+ * cancelled and Electron returns `null` too, so both become "no files".
+ */
+export const pathsFromSelection = (selection: readonly string[] | null | undefined): string[] =>
+  selection === null || selection === undefined ? [] : [...selection]
+
 const electronApi = (): ElectronBridge | undefined => desktopGlobal().electronAPI
 
 export const getApiUrl = async (): Promise<string> => {
@@ -73,15 +80,14 @@ export const restartBackend = async (): Promise<void> => {
 }
 
 export const selectFile = async (): Promise<string | null> => {
-  if (isTauri()) return invoke<string | null>('select_file')
+  if (isTauri()) return await invoke<string | null>('select_file')
   const selected = await electronApi()?.selectFile?.()
   return selected ?? null
 }
 
 export const selectFiles = async (): Promise<string[]> => {
-  if (isTauri()) return invoke<string[]>('select_files')
-  const selected = await electronApi()?.selectFiles?.()
-  return selected ?? []
+  if (isTauri()) return pathsFromSelection(await invoke<string[] | null>('select_files'))
+  return pathsFromSelection(await electronApi()?.selectFiles?.())
 }
 
 export const sendNotification = async (title: string, body: string): Promise<void> => {

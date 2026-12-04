@@ -5,6 +5,7 @@ import {
   getBackendStatus,
   onBackendCrashed,
   onFilesDropped,
+  pathsFromSelection,
   selectFiles,
 } from './desktop.ts'
 
@@ -34,4 +35,13 @@ void test('browser builds hand out subscriptions that never fire', () => {
     assert.fail('a browser has no webview drag and drop event')
   })
   stopDrop()
+})
+
+void test('a cancelled dialog becomes an empty selection', () => {
+  assert.deepEqual(pathsFromSelection(null), [])
+  assert.deepEqual(pathsFromSelection(undefined), [])
+})
+
+void test('a confirmed dialog keeps the chosen paths', () => {
+  assert.deepEqual(pathsFromSelection(['C:/videos/a.mp4']), ['C:/videos/a.mp4'])
 })
