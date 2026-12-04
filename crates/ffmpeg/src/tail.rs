@@ -69,7 +69,7 @@ fn sanitize(line: &str) -> String {
 }
 
 /// The longest single line kept; a stream without newlines cannot grow it.
-const MAX_LINE_BYTES: usize = 4_096;
+pub const MAX_LINE_BYTES: usize = 4_096;
 
 /// Truncates on a character boundary once the line exceeds [`MAX_LINE_BYTES`].
 fn clamp(text: &str) -> String {
