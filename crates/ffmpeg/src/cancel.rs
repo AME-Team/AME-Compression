@@ -22,6 +22,11 @@ impl CancelToken {
     }
 
     /// Asks the worker to stop.
+    ///
+    /// `Relaxed` is enough because the token only publishes this one flag: the
+    /// worker re-reads it on its own thread and everything else it touches is
+    /// guarded by its own synchronisation. Promote to `Release`/`Acquire` when
+    /// the token starts guarding other shared state.
     pub fn cancel(&self) {
         self.cancelled.store(true, Ordering::Relaxed);
     }

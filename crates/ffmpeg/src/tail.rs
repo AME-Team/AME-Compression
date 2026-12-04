@@ -91,25 +91,37 @@ fn clamp(text: &str) -> String {
 /// Removes `ESC [ ... final-byte` sequences.
 fn strip_ansi(text: &str) -> String {
     let mut output = String::with_capacity(text.len());
-    let mut chars = text.chars().peekable();
+    let mut chars = text.chars();
     while let Some(character) = chars.next() {
         if character != '\u{1b}' {
             output.push(character);
             continue;
         }
-        if chars.peek() != Some(&'[') {
-            // A lone ESC (not a CSI introducer) is dropped; the next visible
-            // character must survive.
-            continue;
-        }
-        let introducer = chars.next();
-        if introducer != Some('[') {
-            continue;
-        }
-        for escape in chars.by_ref() {
-            if ('@'..='~').contains(&escape) {
-                break;
+        match chars.next() {
+            // CSI: ESC [ parameters final-byte
+            Some('[') => {
+                for escape in chars.by_ref() {
+                    if ('@'..='~').contains(&escape) {
+                        break;
+                    }
+                }
             }
+            // OSC: ESC ] ... BEL or ST (ESC \\) (a window title, for instance)
+            Some(']') => {
+                while let Some(escape) = chars.next() {
+                    if escape == '\u{7}' {
+                        break;
+                    }
+                    if escape == '\u{1b}' {
+                        // ST is ESC followed by a backslash; drop it when present.
+                        let _backslash = chars.next();
+                        break;
+                    }
+                }
+            }
+            // A lone ESC is dropped, but the character after it must survive.
+            Some(visible) => output.push(visible),
+            None => {}
         }
     }
     output
@@ -118,6 +130,17 @@ fn strip_ansi(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::LogTail;
+
+    #[test]
+    fn a_recorded_line_is_reported_as_present() {
+        let mut tail = LogTail::new(2);
+
+        assert!(tail.is_empty(), "a fresh tail has nothing");
+        tail.push("boom");
+
+        assert!(!tail.is_empty(), "a recorded line makes the tail non-empty");
+        assert_eq!(tail.len(), 1);
+    }
 
     #[test]
     fn keeps_only_the_last_lines() {
@@ -157,6 +180,24 @@ mod tests {
         tail.push("\u{1b}[31merror: boom\u{1b}[0m");
 
         assert_eq!(tail.joined(), "error: boom");
+    }
+
+    #[test]
+    fn an_osc_sequence_is_removed_with_its_payload() {
+        let mut tail = LogTail::new(1);
+
+        tail.push("\u{1b}]0;AME Compression\u{7}done");
+
+        assert_eq!(tail.joined(), "done");
+    }
+
+    #[test]
+    fn an_osc_sequence_terminated_by_st_is_removed() {
+        let mut tail = LogTail::new(1);
+
+        tail.push("\u{1b}]0;title\u{1b}\\done");
+
+        assert_eq!(tail.joined(), "done");
     }
 
     #[test]
