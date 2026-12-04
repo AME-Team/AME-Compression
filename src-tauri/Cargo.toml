@@ -23,7 +23,7 @@ tauri-plugin-dialog = "2"
 tauri-plugin-notification = "2"
 serde = { version = "1", features = ["derive"] }
 parking_lot = { workspace = true }
-ame-core = { path = "../crates/core" }
+ame-core = { path = "../crates/core", version = "0.1.0" }
 
 [lints]
 workspace = true
