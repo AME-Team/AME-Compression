@@ -86,8 +86,11 @@ jobs:
       - name: Tests
         run: cargo nextest run --workspace --locked
 
+      # The regex matches the path separator on both platforms (`src-tauri/`
+      # on Linux, `src-tauri\` on Windows), so the shell stays out of the
+      # denominator wherever this runs.
       - name: Coverage — workspace at least 85% of lines
-        run: cargo llvm-cov nextest --workspace --locked --ignore-filename-regex 'src-tauri/' --fail-under-lines 85
+        run: cargo llvm-cov nextest --workspace --locked --ignore-filename-regex 'src-tauri.' --fail-under-lines 85
 
       - name: Coverage — ame-core at least 95% of lines
         run: cargo llvm-cov nextest -p ame-core --locked --fail-under-lines 95
