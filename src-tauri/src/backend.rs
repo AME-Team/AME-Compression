@@ -94,11 +94,11 @@ impl BackendState {
     pub fn stop(&self) {
         let running_child = self.child.lock().take();
         if let Some(mut child) = running_child {
-            if !terminate_tree(child.id()) {
-                if let Err(error) = child.kill() {
-                    *self.last_error.lock() =
-                        Some(format!("バックエンドを停止できませんでした（{error}）。"));
-                }
+            if !terminate_tree(child.id())
+                && let Err(error) = child.kill()
+            {
+                *self.last_error.lock() =
+                    Some(format!("バックエンドを停止できませんでした（{error}）。"));
             }
             if let Err(error) = child.wait() {
                 *self.last_error.lock() = Some(format!(
@@ -143,9 +143,9 @@ impl BackendState {
     reason = "taskkill /T is the only way to end the whole sidecar process tree"
 )]
 fn terminate_tree(pid: u32) -> bool {
-    let pid = pid.to_string();
+    let pid_argument = pid.to_string();
     let outcome = Command::new("taskkill")
-        .args(["/PID", pid.as_str(), "/T", "/F"])
+        .args(["/PID", pid_argument.as_str(), "/T", "/F"])
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .creation_flags(CREATE_NO_WINDOW)
