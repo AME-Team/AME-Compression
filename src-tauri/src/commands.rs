@@ -12,14 +12,14 @@ use crate::backend::{API_PORT, API_URL, BackendState};
 
 /// Project root the Python sidecar runs in.
 #[derive(Debug, Clone)]
-pub struct AppPaths {
+pub(crate) struct AppPaths {
     /// Directory that contains the `backend` package.
     pub root: PathBuf,
 }
 
 /// Backend status returned to the renderer.
 #[derive(Debug, Clone, Serialize)]
-pub struct BackendStatus {
+pub(crate) struct BackendStatus {
     /// Whether the child process is alive.
     pub running: bool,
     /// Whether the API port answers a connection.
@@ -36,14 +36,14 @@ const MEDIA_EXTENSIONS: &[&str] = &["mp4", "mkv", "avi", "mov", "mp3", "wav", "f
 /// Returns the API base URL used by the renderer.
 #[tauri::command]
 #[must_use]
-pub fn get_api_url() -> &'static str {
+pub(crate) fn get_api_url() -> &'static str {
     API_URL
 }
 
 /// Returns the current backend status.
 #[tauri::command]
 #[must_use]
-pub fn get_backend_status(state: State<'_, BackendState>) -> BackendStatus {
+pub(crate) fn get_backend_status(state: State<'_, BackendState>) -> BackendStatus {
     BackendStatus {
         running: state.running(),
         healthy: BackendState::healthy(),
@@ -58,7 +58,10 @@ pub fn get_backend_status(state: State<'_, BackendState>) -> BackendStatus {
 ///
 /// Returns a user-facing message when the process cannot be spawned.
 #[tauri::command]
-pub fn restart_backend(app: AppHandle, state: State<'_, BackendState>) -> Result<(), String> {
+pub(crate) fn restart_backend(
+    app: AppHandle,
+    state: State<'_, BackendState>,
+) -> Result<(), String> {
     let paths = app.state::<AppPaths>();
     state.stop();
     state.start(paths.root.as_path(), runtime_config())
@@ -87,7 +90,7 @@ fn media_filters(app: &AppHandle) -> tauri_plugin_dialog::FileDialogBuilder<taur
 ///
 /// Returns a message when the dialog cannot be shown.
 #[tauri::command]
-pub async fn select_file(app: AppHandle) -> Result<Option<String>, String> {
+pub(crate) async fn select_file(app: AppHandle) -> Result<Option<String>, String> {
     let picked =
         tauri::async_runtime::spawn_blocking(move || media_filters(&app).blocking_pick_file())
             .await
@@ -103,7 +106,7 @@ pub async fn select_file(app: AppHandle) -> Result<Option<String>, String> {
 ///
 /// Returns a message when the dialog cannot be shown.
 #[tauri::command]
-pub async fn select_files(app: AppHandle) -> Result<Option<Vec<String>>, String> {
+pub(crate) async fn select_files(app: AppHandle) -> Result<Option<Vec<String>>, String> {
     let picked =
         tauri::async_runtime::spawn_blocking(move || media_filters(&app).blocking_pick_files())
             .await
@@ -123,7 +126,7 @@ pub async fn select_files(app: AppHandle) -> Result<Option<Vec<String>>, String>
 ///
 /// Returns a message when the notification cannot be shown.
 #[tauri::command]
-pub fn send_notification(app: AppHandle, title: String, body: String) -> Result<(), String> {
+pub(crate) fn send_notification(app: AppHandle, title: String, body: String) -> Result<(), String> {
     app.notification()
         .builder()
         .title(title)
@@ -138,7 +141,7 @@ pub fn send_notification(app: AppHandle, title: String, body: String) -> Result<
 ///
 /// Returns a message when the window is gone.
 #[tauri::command]
-pub fn set_theme_color(window: WebviewWindow, mode: &str) -> Result<(), String> {
+pub(crate) fn set_theme_color(window: WebviewWindow, mode: &str) -> Result<(), String> {
     let dark = match mode {
         "dark" => true,
         "system" => matches!(window.theme(), Ok(Theme::Dark)),

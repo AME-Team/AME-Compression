@@ -1,7 +1,7 @@
 //! Tauri application shell for AmeCompression.
 
 pub mod backend;
-mod commands;
+pub(crate) mod commands;
 
 use tauri::{Manager, RunEvent};
 
