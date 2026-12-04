@@ -12,14 +12,14 @@ use crate::backend::{API_PORT, API_URL, BackendState};
 
 /// Project root the Python sidecar runs in.
 #[derive(Debug, Clone)]
-pub(crate) struct AppPaths {
+pub struct AppPaths {
     /// Directory that contains the `backend` package.
     pub root: PathBuf,
 }
 
 /// Backend status returned to the renderer.
 #[derive(Debug, Clone, Serialize)]
-pub(crate) struct BackendStatus {
+pub struct BackendStatus {
     /// Whether the child process is alive.
     pub running: bool,
     /// Whether the API port answers a connection.
@@ -36,14 +36,18 @@ const MEDIA_EXTENSIONS: &[&str] = &["mp4", "mkv", "avi", "mov", "mp3", "wav", "f
 /// Returns the API base URL used by the renderer.
 #[tauri::command]
 #[must_use]
-pub(crate) fn get_api_url() -> &'static str {
+pub const fn get_api_url() -> &'static str {
     API_URL
 }
 
 /// Returns the current backend status.
 #[tauri::command]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Tauri injects command arguments by value"
+)]
 #[must_use]
-pub(crate) fn get_backend_status(state: State<'_, BackendState>) -> BackendStatus {
+pub fn get_backend_status(state: State<'_, BackendState>) -> BackendStatus {
     BackendStatus {
         running: state.running(),
         healthy: BackendState::healthy(),
@@ -58,17 +62,18 @@ pub(crate) fn get_backend_status(state: State<'_, BackendState>) -> BackendStatu
 ///
 /// Returns a user-facing message when the process cannot be spawned.
 #[tauri::command]
-pub(crate) fn restart_backend(
-    app: AppHandle,
-    state: State<'_, BackendState>,
-) -> Result<(), String> {
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Tauri injects command arguments by value"
+)]
+pub fn restart_backend(app: AppHandle, state: State<'_, BackendState>) -> Result<(), String> {
     let paths = app.state::<AppPaths>();
     state.stop();
     state.start(paths.root.as_path(), runtime_config())
 }
 
 /// Returns the backend configuration name for this build.
-fn runtime_config() -> &'static str {
+const fn runtime_config() -> &'static str {
     if cfg!(debug_assertions) {
         "dev"
     } else {
@@ -90,7 +95,7 @@ fn media_filters(app: &AppHandle) -> tauri_plugin_dialog::FileDialogBuilder<taur
 ///
 /// Returns a message when the dialog cannot be shown.
 #[tauri::command]
-pub(crate) async fn select_file(app: AppHandle) -> Result<Option<String>, String> {
+pub async fn select_file(app: AppHandle) -> Result<Option<String>, String> {
     let picked =
         tauri::async_runtime::spawn_blocking(move || media_filters(&app).blocking_pick_file())
             .await
@@ -106,7 +111,7 @@ pub(crate) async fn select_file(app: AppHandle) -> Result<Option<String>, String
 ///
 /// Returns a message when the dialog cannot be shown.
 #[tauri::command]
-pub(crate) async fn select_files(app: AppHandle) -> Result<Option<Vec<String>>, String> {
+pub async fn select_files(app: AppHandle) -> Result<Option<Vec<String>>, String> {
     let picked =
         tauri::async_runtime::spawn_blocking(move || media_filters(&app).blocking_pick_files())
             .await
@@ -126,7 +131,11 @@ pub(crate) async fn select_files(app: AppHandle) -> Result<Option<Vec<String>>, 
 ///
 /// Returns a message when the notification cannot be shown.
 #[tauri::command]
-pub(crate) fn send_notification(app: AppHandle, title: String, body: String) -> Result<(), String> {
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Tauri injects command arguments by value"
+)]
+pub fn send_notification(app: AppHandle, title: String, body: String) -> Result<(), String> {
     app.notification()
         .builder()
         .title(title)
@@ -141,7 +150,11 @@ pub(crate) fn send_notification(app: AppHandle, title: String, body: String) -> 
 ///
 /// Returns a message when the window is gone.
 #[tauri::command]
-pub(crate) fn set_theme_color(window: WebviewWindow, mode: &str) -> Result<(), String> {
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Tauri injects command arguments by value"
+)]
+pub fn set_theme_color(window: WebviewWindow, mode: &str) -> Result<(), String> {
     let dark = match mode {
         "dark" => true,
         "system" => matches!(window.theme(), Ok(Theme::Dark)),

@@ -1,7 +1,7 @@
-//! Tauri application shell for AmeCompression.
+//! Tauri application shell for `AmeCompression`.
 
 pub mod backend;
-pub(crate) mod commands;
+pub mod commands;
 
 use tauri::{Manager, RunEvent};
 
@@ -21,13 +21,20 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         .setup(|app| {
             let root = std::env::current_dir()?;
             let state = app.state::<BackendState>();
-            drop(app.manage(AppPaths { root: root.clone() }));
+            if !app.manage(AppPaths { root: root.clone() }) {
+                return Err(std::io::Error::other("AppPaths was already managed").into());
+            }
             let config = if cfg!(debug_assertions) {
                 "dev"
             } else {
                 "prod"
             };
-            drop(state.start(root.as_path(), config));
+            if let Err(message) = state.start(root.as_path(), config) {
+                // The message is stored in `BackendState` and returned by
+                // `get_backend_status`; the window still opens so the UI can
+                // explain the failure instead of the app dying before it draws.
+                drop(message);
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -41,7 +48,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         ])
         .build(tauri::generate_context!())?;
     app.run(|handle, event| {
-        if let RunEvent::Exit = event {
+        if matches!(event, RunEvent::Exit) {
             handle.state::<BackendState>().stop();
         }
     });

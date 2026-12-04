@@ -63,7 +63,7 @@ impl BackendState {
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn();
-        match spawned {
+        let outcome = match spawned {
             Ok(child) => {
                 *child_slot = Some(child);
                 *self.last_error.lock() = None;
@@ -71,18 +71,20 @@ impl BackendState {
             }
             Err(error) => {
                 let message = format!(
-                    "バックエンドを起動できませんでした（{}）。Python のインストールを確認してください。",
-                    error
+                    "バックエンドを起動できませんでした（{error}）。Python のインストールを確認してください。"
                 );
                 *self.last_error.lock() = Some(message.clone());
                 Err(message)
             }
-        }
+        };
+        drop(child_slot);
+        outcome
     }
 
     /// Stops the child process, if any.
     pub fn stop(&self) {
-        if let Some(mut child) = self.child.lock().take() {
+        let running_child = self.child.lock().take();
+        if let Some(mut child) = running_child {
             drop(child.kill());
             drop(child.wait());
         }
