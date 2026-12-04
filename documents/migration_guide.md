@@ -39,8 +39,8 @@ cd frontend
 # 依存関係のインストール
 npm install
 
-# 開発モードの起動（Vite + Electron）
-npm run electron:dev
+# 開発モードの起動（Tauri が Vite dev サーバーを起動する）
+npm run tauri dev
 ```
 
 ## ⚙️ FFmpeg の配置と設定

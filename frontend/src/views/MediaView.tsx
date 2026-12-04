@@ -484,7 +484,8 @@ const MediaView = React.forwardRef<MediaViewHandle, MediaViewProps>(({ onStateCh
     const files = e.dataTransfer.files
     const newPaths: string[] = []
     for (const file of files) {
-      const filePath = window.electronAPI?.getPathForFile?.(file) ?? file.path ?? ''
+      // The browser drop event carries no absolute path; only Electron did.
+      const filePath = (file as File & { path?: string }).path ?? ''
       if (filePath && !newPaths.includes(filePath)) {
         newPaths.push(filePath)
       }
