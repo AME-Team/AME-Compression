@@ -12,6 +12,7 @@ import ToastProvider from './components/ToastProvider'
 import CommandPalette from './components/CommandPalette'
 import { useJobs } from './hooks/useJobs'
 import { api, initializeApi } from './services/api'
+import { onBackendCrashed, respondBackendCrash } from './services/desktop'
 import {
   useTheme,
   useAccentColor,
@@ -169,7 +170,7 @@ function App(): React.JSX.Element {
   }, [i18n])
 
   useEffect(() => {
-    const cleanup = window.electronAPI?.onBackendCrashed(() => {
+    const cleanup = onBackendCrashed(() => {
       setBackendError({
         open: true,
         title: t('errors.backend_crash_title'),
@@ -180,13 +181,13 @@ function App(): React.JSX.Element {
         showCancel: true,
         onConfirm: () => {
           setBackendError(INITIAL_BACKEND_ERROR)
-          window.electronAPI?.respondBackendCrash('restart')
+          respondBackendCrash('restart')
         },
       })
     })
 
     return () => {
-      cleanup?.()
+      cleanup()
     }
   }, [t])
 
@@ -312,7 +313,7 @@ function App(): React.JSX.Element {
         onConfirm={backendError.onConfirm ?? (() => undefined)}
         onCancel={() => {
           if (backendError.showCancel) {
-            window.electronAPI?.respondBackendCrash('exit')
+            respondBackendCrash('exit')
           }
           setBackendError(INITIAL_BACKEND_ERROR)
         }}

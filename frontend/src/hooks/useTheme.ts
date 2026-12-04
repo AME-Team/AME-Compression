@@ -1,5 +1,7 @@
 import { useEffect } from 'react'
 
+import { setThemeColor } from '../services/desktop'
+
 export type ThemeMode = 'light' | 'dark' | 'system'
 
 export type AccentColor =
@@ -46,7 +48,7 @@ export function useTheme(mode: ThemeMode, persist = false): void {
   useEffect(() => {
     const resolved = resolveTheme(mode)
     document.documentElement.setAttribute('data-theme', resolved)
-    void window.electronAPI?.setThemeColor(mode)
+    void setThemeColor(mode)
     if (persist) {
       storeValue(THEME_MODE_STORAGE_KEY, mode)
     }
@@ -57,7 +59,7 @@ export function useTheme(mode: ThemeMode, persist = false): void {
     const mql = window.matchMedia('(prefers-color-scheme: dark)')
     const handleChange = (): void => {
       document.documentElement.setAttribute('data-theme', mql.matches ? 'dark' : 'light')
-      void window.electronAPI?.setThemeColor('system')
+      void setThemeColor('system')
     }
     mql.addEventListener('change', handleChange)
     return (): void => {

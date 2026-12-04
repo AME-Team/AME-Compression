@@ -10,6 +10,7 @@ import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { Upload, Settings, FileSearch, X, Sparkles } from 'lucide-react'
 import { api } from '../services/api'
+import { onFilesDropped, selectFiles } from '../services/desktop'
 import type { MediaProfile } from '../profiles'
 import {
   DEFAULT_OUTPUT_CONTAINER,
@@ -444,9 +445,14 @@ const MediaView = React.forwardRef<MediaViewHandle, MediaViewProps>(({ onStateCh
   }, [applyProfile])
 
   const handleSelectFiles = async (): Promise<void> => {
-    if (!window.electronAPI) return
-    const paths = await window.electronAPI.selectFiles()
-    if (paths && paths.length > 0) {
+    let paths: string[] = []
+    try {
+      paths = await selectFiles()
+    } catch (error) {
+      console.error('Failed to open the file picker', error)
+      return
+    }
+    if (paths.length > 0) {
       setInputPaths((prev) => {
         const newPaths = paths.filter((p) => !prev.includes(p))
         return [...prev, ...newPaths]
@@ -514,6 +520,23 @@ const MediaView = React.forwardRef<MediaViewHandle, MediaViewProps>(({ onStateCh
   const clearFiles = (): void => {
     setInputPaths([])
   }
+
+  useEffect(() => {
+    const cleanup = onFilesDropped((dropped) => {
+      setInputPaths((prev) => {
+        const added = dropped.filter((path) => !prev.includes(path))
+        return added.length > 0 ? [...prev, ...added] : prev
+      })
+      setDropSuccess(true)
+      if (dropSuccessTimeoutRef.current) {
+        clearTimeout(dropSuccessTimeoutRef.current)
+      }
+      dropSuccessTimeoutRef.current = setTimeout(() => {
+        setDropSuccess(false)
+      }, 600)
+    }, setIsDragging)
+    return cleanup
+  }, [])
 
   useEffect(() => {
     const preventDefault = (e: DragEvent): void => {

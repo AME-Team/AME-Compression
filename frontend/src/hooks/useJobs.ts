@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api, initializeApi } from '../services/api'
+import { sendNotification as sendDesktopNotification } from '../services/desktop'
 import type { Job } from '../types'
 
 export const useJobs = (): {
@@ -12,7 +13,7 @@ export const useJobs = (): {
   const { t } = useTranslation()
 
   const sendNotification = useCallback((title: string, body: string) => {
-    void window.electronAPI?.sendNotification(title, body)
+    void sendDesktopNotification(title, body)
   }, [])
 
   const fetchJobs = useCallback(async () => {

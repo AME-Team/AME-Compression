@@ -1,0 +1,207 @@
+// Desktop bridge for the renderer.
+//
+// The app ships as a Tauri 2 shell, but the same bundle still runs in a plain
+// browser during `vite dev` and in the Electron shell while it exists. Every
+// call goes through this module so the views never touch `window` APIs
+// directly: Tauri first, Electron as the fallback, and a no-op outside a
+// desktop shell.
+//
+// `globalThis` is used instead of `window` because the unit tests import this
+// module from the Node project, which has no DOM library.
+
+import { invoke } from '@tauri-apps/api/core'
+import { getCurrentWebview } from '@tauri-apps/api/webview'
+import { getCurrentWindow } from '@tauri-apps/api/window'
+
+export interface BackendStatus {
+  running: boolean
+  healthy: boolean
+  port: number
+  error: string | null
+}
+
+/** The subset of the Electron preload bridge this module still calls. */
+interface ElectronBridge {
+  getApiUrl?: () => Promise<string>
+  getBackendStatus?: () => Promise<{ running: boolean; healthy: boolean; port: number }>
+  restartBackend?: () => Promise<boolean>
+  selectFile?: () => Promise<string | null>
+  selectFiles?: () => Promise<string[] | null>
+  sendNotification?: (title: string, body: string) => Promise<void>
+  setThemeColor?: (mode: string) => Promise<void>
+  onBackendCrashed?: (callback: () => void) => () => void
+  respondBackendCrash?: (action: string) => void
+}
+
+interface DesktopGlobal {
+  __TAURI_INTERNALS__?: unknown
+  electronAPI?: ElectronBridge
+}
+
+/** How often the Tauri shell checks whether the sidecar disappeared. */
+const CRASH_POLL_MS = 2000
+
+const desktopGlobal = (): DesktopGlobal => globalThis as typeof globalThis & DesktopGlobal
+
+const isTauri = (): boolean => '__TAURI_INTERNALS__' in desktopGlobal()
+
+const electronApi = (): ElectronBridge | undefined => desktopGlobal().electronAPI
+
+export const getApiUrl = async (): Promise<string> => {
+  if (isTauri()) return invoke<string>('get_api_url')
+  const api = electronApi()
+  if (api?.getApiUrl) return api.getApiUrl()
+  return 'http://localhost:5000/api'
+}
+
+export const getBackendStatus = async (): Promise<BackendStatus> => {
+  if (isTauri()) return invoke<BackendStatus>('get_backend_status')
+  const api = electronApi()
+  if (api?.getBackendStatus) {
+    const status = await api.getBackendStatus()
+    return { ...status, error: null }
+  }
+  return { running: false, healthy: false, port: 5000, error: null }
+}
+
+export const restartBackend = async (): Promise<void> => {
+  if (isTauri()) {
+    await invoke('restart_backend')
+    return
+  }
+  await electronApi()?.restartBackend?.()
+}
+
+export const selectFile = async (): Promise<string | null> => {
+  if (isTauri()) return invoke<string | null>('select_file')
+  const selected = await electronApi()?.selectFile?.()
+  return selected ?? null
+}
+
+export const selectFiles = async (): Promise<string[]> => {
+  if (isTauri()) return invoke<string[]>('select_files')
+  const selected = await electronApi()?.selectFiles?.()
+  return selected ?? []
+}
+
+export const sendNotification = async (title: string, body: string): Promise<void> => {
+  try {
+    if (isTauri()) {
+      await invoke('send_notification', { title, body })
+      return
+    }
+    await electronApi()?.sendNotification?.(title, body)
+  } catch (error: unknown) {
+    // Notifications are best effort; callers use them as fire-and-forget.
+    console.error('Failed to send the notification', error)
+  }
+}
+
+export const setThemeColor = async (mode: string): Promise<void> => {
+  try {
+    if (isTauri()) {
+      await invoke('set_theme_color', { mode })
+      return
+    }
+    await electronApi()?.setThemeColor?.(mode)
+  } catch (error: unknown) {
+    // The CSS theme already switched; a native window tint failure is cosmetic.
+    console.error('Failed to set the window theme colour', error)
+  }
+}
+
+export const respondBackendCrash = (action: 'restart' | 'exit'): void => {
+  if (isTauri()) {
+    if (action === 'restart') {
+      void restartBackend().catch((error: unknown) => {
+        console.error('Failed to restart the backend', error)
+      })
+    } else {
+      void getCurrentWindow()
+        .close()
+        .catch((error: unknown) => {
+          console.error('Failed to close the window', error)
+        })
+    }
+    return
+  }
+  electronApi()?.respondBackendCrash?.(action)
+}
+
+/**
+ * Calls `callback` when the backend stops, and returns the unsubscribe
+ * function. The Tauri shell has no crash event, so the status command is
+ * polled and a running → stopped transition is reported once per stop.
+ */
+export const onBackendCrashed = (callback: () => void): (() => void) => {
+  if (!isTauri()) {
+    return electronApi()?.onBackendCrashed?.(callback) ?? (() => undefined)
+  }
+  let wasRunning = false
+  let stopped = false
+  void (async () => {
+    try {
+      const status = await getBackendStatus()
+      wasRunning = status.running
+    } catch {
+      // The seed probe failed; the interval below retries.
+    }
+  })()
+  const timer: ReturnType<typeof setInterval> = setInterval(() => {
+    void (async () => {
+      try {
+        const status = await getBackendStatus()
+        if (wasRunning && !status.running && !stopped) callback()
+        wasRunning = status.running
+      } catch {
+        // The probe failed; the next tick retries instead of reporting a crash.
+      }
+    })()
+  }, CRASH_POLL_MS)
+  return () => {
+    stopped = true
+    clearInterval(timer)
+  }
+}
+
+/**
+ * Calls `callback` with the dropped file paths. Tauri delivers drag and drop
+ * through the webview event, while Electron and the browser keep the HTML5
+ * `drop` event, so the caller keeps its own handler for those shells.
+ */
+export const onFilesDropped = (
+  callback: (paths: string[]) => void,
+  onDragState?: (active: boolean) => void,
+): (() => void) => {
+  if (!isTauri()) return () => undefined
+  let unlisten: (() => void) | undefined
+  let disposed = false
+  void getCurrentWebview()
+    .onDragDropEvent((event) => {
+      if (event.payload.type === 'enter' || event.payload.type === 'over') {
+        onDragState?.(true)
+        return
+      }
+      if (event.payload.type === 'leave') {
+        onDragState?.(false)
+        return
+      }
+      onDragState?.(false)
+      const paths = event.payload.paths.filter((path) => path.length > 0)
+      if (paths.length > 0) callback(paths)
+    })
+    .then((stop) => {
+      if (disposed) {
+        stop()
+        return
+      }
+      unlisten = stop
+    })
+    .catch((error: unknown) => {
+      console.error('Failed to subscribe to drag and drop', error)
+    })
+  return () => {
+    disposed = true
+    unlisten?.()
+  }
+}
