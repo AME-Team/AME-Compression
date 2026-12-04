@@ -34,8 +34,9 @@ dependencies = [
 
 [[package]]
 name = "ame-compression"
-version = "0.1.0"
+version = "1.0.6"
 dependencies = [
+ "ame-core",
  "parking_lot",
  "serde",
  "tauri",

@@ -74,16 +74,10 @@ pub async fn get_backend_status(app: AppHandle) -> BackendStatus {
 pub fn restart_backend(app: AppHandle, state: State<'_, BackendState>) -> Result<(), String> {
     let paths = app.state::<AppPaths>();
     state.stop();
-    state.start(paths.root.as_path(), runtime_config())
-}
-
-/// Returns the backend configuration name for this build.
-const fn runtime_config() -> &'static str {
-    if cfg!(debug_assertions) {
-        "dev"
-    } else {
-        "prod"
-    }
+    state.start(
+        paths.root.as_path(),
+        ame_core::shell::runtime_config(cfg!(debug_assertions)),
+    )
 }
 
 /// File filters for the media picker.

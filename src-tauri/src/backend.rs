@@ -6,10 +6,11 @@
 
 use std::net::{SocketAddr, TcpStream};
 use std::os::windows::process::CommandExt;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
+use ame_core::shell::python_executable;
 use parking_lot::Mutex;
 
 /// Port the Flask backend listens on.
@@ -86,12 +87,24 @@ impl BackendState {
         outcome
     }
 
-    /// Stops the child process, if any.
+    /// Stops the child process and every process it spawned.
+    ///
+    /// The Python backend starts `FFmpeg`; killing only the direct child leaves
+    /// those encoders running, so the whole tree is terminated instead.
     pub fn stop(&self) {
         let running_child = self.child.lock().take();
         if let Some(mut child) = running_child {
-            drop(child.kill());
-            drop(child.wait());
+            if !terminate_tree(child.id()) {
+                if let Err(error) = child.kill() {
+                    *self.last_error.lock() =
+                        Some(format!("バックエンドを停止できませんでした（{error}）。"));
+                }
+            }
+            if let Err(error) = child.wait() {
+                *self.last_error.lock() = Some(format!(
+                    "バックエンドの終了を確認できませんでした（{error}）。"
+                ));
+            }
         }
     }
 
@@ -121,15 +134,21 @@ impl BackendState {
     }
 }
 
-/// Prefers the project virtualenv's interpreter when it exists.
-fn python_executable(project_root: &Path) -> PathBuf {
-    let venv = project_root
-        .join(".venv")
-        .join("Scripts")
-        .join("python.exe");
-    if venv.is_file() {
-        venv
-    } else {
-        PathBuf::from("python")
-    }
+/// Ends the Python process and the `FFmpeg` processes it started.
+///
+/// Returns `false` when `taskkill` itself could not run, so the caller can fall
+/// back to `Child::kill` instead of waiting forever on a survivor.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "taskkill /T is the only way to end the whole sidecar process tree"
+)]
+fn terminate_tree(pid: u32) -> bool {
+    let pid = pid.to_string();
+    let outcome = Command::new("taskkill")
+        .args(["/PID", pid.as_str(), "/T", "/F"])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .creation_flags(CREATE_NO_WINDOW)
+        .status();
+    matches!(outcome, Ok(status) if status.success())
 }
