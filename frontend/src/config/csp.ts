@@ -1,7 +1,7 @@
 /**
- * Content-Security-Policy shared by the two places that deliver it to the
- * renderer: the Electron response header in `electron/main.ts` and the meta tag
- * that `vite.config.ts` injects. Both spelled the policy out by hand and listed
+ * Content-Security-Policy shared by the meta tag that `vite.config.ts` injects
+ * and the policy the Tauri shell applies (`app.security.csp` in
+ * `src-tauri/tauri.conf.json`). Both spelled the policy out by hand and listed
  * only 'self' for style-src and font-src, which blocked the Google Fonts
  * stylesheet and its woff2 files (Issue #282). One builder keeps the dev server
  * and the packaged app in step.

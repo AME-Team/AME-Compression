@@ -35,8 +35,7 @@ AmeCompression/
 ├── crates/ffmpeg/          # FFmpeg の起動・進捗・キャンセル (Rust, Phase 2)
 ├── src-tauri/              # Tauri 2 のシェルとコマンド (Rust, Phase 1)
 ├── frontend/               # React + TypeScript インターフェース
-│   ├── src/                # React ソースコード
-│   └── electron/           # 削除予定の Electron シェル
+│   └── src/                # React ソースコード
 ├── backend/                # Python バックエンド (移行完了まで保守のみ)
 ├── tests/                  # pytest (移行完了まで保守のみ)
 ├── scripts/                # ビルドおよびユーティリティスクリプト

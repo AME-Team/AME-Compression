@@ -33,14 +33,13 @@ uv run python -m backend --api --port 5000 --config dev
 Node.js（v18以降）がインストールされていることを確認してください。
 
 ```bash
-# フロントエンドディレクトリへ移動
-cd frontend
-
-# 依存関係のインストール
+# 依存関係のインストール（ルートとフロントエンドの両方）
 npm install
+npm install --prefix frontend
 
-# 開発モードの起動（Vite + Electron）
-npm run electron:dev
+# 開発モードの起動（リポジトリのルートで実行する）
+# Tauri が Vite dev サーバーを起動し、Python sidecar も同時に立ち上がる
+npm run tauri dev
 ```
 
 ## ⚙️ FFmpeg の配置と設定
@@ -56,14 +55,14 @@ npm run electron:dev
 
 - **CLI モード**: CLIバージョン（`uv run python -m backend <input>`）は、引き続き完全な互換性を維持し動作します。
 - **ポートの競合**: Flaskバックエンドはデフォルトでポート `5000` を使用します。このポートが他のサービス（macOSのAirPlayレシーバーなど）によって使用されていないことを確認してください。
-- **CORS**: APIは、Electronアプリ（`app://.`）およびVite開発サーバー（`http://localhost:5173`）からのリクエストのみを許可するように設定されています。
+- **CORS**: APIは、Tauri WebView（`http://tauri.localhost` / `https://tauri.localhost`）およびVite開発サーバー（`http://localhost:5173`）からのリクエストのみを許可するように設定されています。
 
 ## 🚀 リリース手順
 
 1. **バージョン更新**: `pyproject.toml` と `frontend/package.json` のバージョンをインクリメントします。
-2. **フロントエンドのビルド**: `frontend` ディレクトリで `npm run build` を実行します。
+2. **アプリのビルド**: リポジトリのルートで `npm run tauri build` を実行します（Tauriがフロントエンドのビルドとパッケージングをまとめて行います）。
 3. **実行ファイルのビルド**: `uv run scripts/build.py` を実行して、スタンドアロンの実行ファイルを作成します。
 4. **動作検証**:
-    - すべてのPythonテストを実行： `uv run pytest tests`。
-    - 設定画面でFFmpegの検出ステータスを確認します。
-    - 動画と音声の両方で、圧縮処理のテストフローを実行します。
+   - すべてのPythonテストを実行： `uv run pytest tests`。
+   - 設定画面でFFmpegの検出ステータスを確認します。
+   - 動画と音声の両方で、圧縮処理のテストフローを実行します。

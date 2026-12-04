@@ -53,7 +53,6 @@ AmeCompression/
 ├── src-tauri/                 # Tauri 2 シェル（#[tauri::command]、Python sidecar、設定）
 │   └── binaries/              #   最小構成 FFmpeg（sidecar, Phase 4）
 ├── frontend/                  # React + TypeScript + Vite + Tailwind（UI は維持）
-│   ├── electron/              #   Phase 1 で削除する Electron シェル
 │   └── src/
 │       ├── components/        #   Layout, Sidebar, FloatingBar, ProgressPanel
 │       ├── views/             #   MediaView, SettingsView
@@ -298,7 +297,7 @@ cargo mutants --in-diff <(git diff origin/main...HEAD)
                 → job_runner の状態に保存
   → フロントエンドが 1 秒ごとに GET /api/jobs をポーリング (useJobs フック)
     → UI（ProgressPanel, FloatingBar）を更新
-      → 完了時: electronAPI を経由して Electron 通知を表示
+      → 完了時: desktop.ts の sendNotification を経由して OS 通知を表示
 ```
 
 ### 7.2 設定のフロー

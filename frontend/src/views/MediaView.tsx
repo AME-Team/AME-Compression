@@ -476,32 +476,13 @@ const MediaView = React.forwardRef<MediaViewHandle, MediaViewProps>(({ onStateCh
     setIsDragging(false)
   }
 
+  // The webview delivers the absolute paths through `onFilesDropped`; the
+  // HTML5 drop event carries none, so this handler only stops the browser from
+  // opening the file in the window.
   const handleDrop = (e: React.DragEvent): void => {
     e.preventDefault()
     e.stopPropagation()
     setIsDragging(false)
-
-    const files = e.dataTransfer.files
-    const newPaths: string[] = []
-    for (const file of files) {
-      const filePath = window.electronAPI?.getPathForFile?.(file) ?? file.path ?? ''
-      if (filePath && !newPaths.includes(filePath)) {
-        newPaths.push(filePath)
-      }
-    }
-    if (newPaths.length > 0) {
-      setInputPaths((prev) => {
-        const filtered = newPaths.filter((p) => !prev.includes(p))
-        return [...prev, ...filtered]
-      })
-      setDropSuccess(true)
-      if (dropSuccessTimeoutRef.current) {
-        clearTimeout(dropSuccessTimeoutRef.current)
-      }
-      dropSuccessTimeoutRef.current = setTimeout(() => {
-        setDropSuccess(false)
-      }, 600)
-    }
   }
 
   const handleKeyboardFileSelect = (): void => {
@@ -524,8 +505,12 @@ const MediaView = React.forwardRef<MediaViewHandle, MediaViewProps>(({ onStateCh
     setInputPaths([])
   }
 
+  // Single drop path: the webview event carries the paths, so filtering out
+  // duplicates and showing the success highlight both happen here (the HTML5
+  // drop handler only suppresses the browser default).
   useEffect(() => {
     const cleanup = onFilesDropped((dropped) => {
+      setIsDragging(false)
       setInputPaths((prev) => {
         const added = dropped.filter((path) => !prev.includes(path))
         return added.length > 0 ? [...prev, ...added] : prev

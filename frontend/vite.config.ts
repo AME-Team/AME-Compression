@@ -12,8 +12,9 @@ function cspPlugin(): Plugin {
           tag: 'meta',
           attrs: {
             'http-equiv': 'Content-Security-Policy',
-            // The Electron main process emits the same policy as a response
-            // header; both come from buildContentSecurityPolicy().
+            // The Tauri shell applies the same policy from
+            // `app.security.csp` / `devCsp`; both come from
+            // buildContentSecurityPolicy().
             content: buildContentSecurityPolicy({ dev: !!server }),
           },
           injectTo: 'head' as const,
