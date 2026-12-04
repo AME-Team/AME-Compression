@@ -5,6 +5,7 @@
 //! with the native Rust command layer and deletes the Python package.
 
 use std::net::{SocketAddr, TcpStream};
+use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
@@ -19,6 +20,9 @@ pub const API_URL: &str = "http://127.0.0.1:5000/api";
 
 /// How long the health probe waits for the loopback port.
 const HEALTH_TIMEOUT: Duration = Duration::from_millis(300);
+
+/// Keeps the Python console window hidden inside the GUI application.
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 /// Child process handle shared between the Tauri commands.
 #[derive(Debug, Default)]
@@ -62,6 +66,7 @@ impl BackendState {
             .env("PYTHONUNBUFFERED", "1")
             .stdout(Stdio::null())
             .stderr(Stdio::null())
+            .creation_flags(CREATE_NO_WINDOW)
             .spawn();
         let outcome = match spawned {
             Ok(child) => {

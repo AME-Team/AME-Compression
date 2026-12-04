@@ -47,12 +47,19 @@ pub const fn get_api_url() -> &'static str {
     reason = "Tauri injects command arguments by value"
 )]
 #[must_use]
-pub fn get_backend_status(state: State<'_, BackendState>) -> BackendStatus {
+pub async fn get_backend_status(state: State<'_, BackendState>) -> BackendStatus {
+    let running = state.running();
+    let error = state.last_error();
+    // The TCP probe blocks for up to HEALTH_TIMEOUT, so it must not run on the
+    // UI thread that owns a synchronous command.
+    let healthy = tauri::async_runtime::spawn_blocking(BackendState::healthy)
+        .await
+        .unwrap_or(false);
     BackendStatus {
-        running: state.running(),
-        healthy: BackendState::healthy(),
+        running,
+        healthy,
         port: API_PORT,
-        error: state.last_error(),
+        error,
     }
 }
 
