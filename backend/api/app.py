@@ -10,6 +10,15 @@ from .blueprints.settings import settings_bp
 from .config import config_by_name
 from .job_runner import job_runner
 
+# The renderer runs from the Tauri custom protocol in packaged builds
+# (`http://tauri.localhost` on Windows, `https://tauri.localhost` when the scheme
+# is HTTPS) and from the Vite dev server while developing.
+ALLOWED_ORIGINS = (
+    "http://tauri.localhost",
+    "https://tauri.localhost",
+    "http://localhost:5173",
+)
+
 logger = logging.getLogger(__name__)
 
 
@@ -27,7 +36,7 @@ def create_app(config_name: str | dict[str, Any] = "dev") -> Flask:
     else:
         app.config.from_object(config_by_name[config_name])
 
-    CORS(app, resources={r"/api/*": {"origins": ["http://localhost:5173", "app://."]}})
+    CORS(app, resources={r"/api/*": {"origins": ALLOWED_ORIGINS}})
 
     job_runner.start_cleanup_thread()
 
