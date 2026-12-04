@@ -47,7 +47,8 @@ pub const fn get_api_url() -> &'static str {
     reason = "Tauri injects command arguments by value"
 )]
 #[must_use]
-pub async fn get_backend_status(state: State<'_, BackendState>) -> BackendStatus {
+pub async fn get_backend_status(app: AppHandle) -> BackendStatus {
+    let state = app.state::<BackendState>();
     let running = state.running();
     let error = state.last_error();
     // The TCP probe blocks for up to HEALTH_TIMEOUT, so it must not run on the
