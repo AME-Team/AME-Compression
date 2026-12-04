@@ -11,6 +11,7 @@ import type { TFunction } from 'i18next'
 import { Upload, Settings, FileSearch, X, Sparkles } from 'lucide-react'
 import { api } from '../services/api'
 import { onFilesDropped, selectFiles } from '../services/desktop'
+import { useToast } from '../components/ToastContext'
 import type { MediaProfile } from '../profiles'
 import {
   DEFAULT_OUTPUT_CONTAINER,
@@ -268,6 +269,7 @@ export interface MediaViewProps {
 
 const MediaView = React.forwardRef<MediaViewHandle, MediaViewProps>(({ onStateChange }, ref) => {
   const { t } = useTranslation()
+  const { showToast } = useToast()
   const [inputPaths, setInputPaths] = useState<string[]>([])
   const [manualInput, setManualInput] = useState('')
 
@@ -450,6 +452,7 @@ const MediaView = React.forwardRef<MediaViewHandle, MediaViewProps>(({ onStateCh
       paths = await selectFiles()
     } catch (error) {
       console.error('Failed to open the file picker', error)
+      showToast(t('errors.file_picker_failed'), 'error')
       return
     }
     if (paths.length > 0) {

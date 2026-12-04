@@ -20,4 +20,10 @@ export const initializeApi = async (): Promise<void> => {
   }
 }
 
+/** Re-resolves the API URL, e.g. after the backend was restarted. */
+export const refreshApiUrl = async (): Promise<void> => {
+  isInitialized = false
+  await initializeApi()
+}
+
 export const getApiBase = (): string | undefined => api.defaults.baseURL

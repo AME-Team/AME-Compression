@@ -79,6 +79,39 @@ export const restartBackend = async (): Promise<void> => {
   await electronApi()?.restartBackend?.()
 }
 
+/**
+ * Restarts the backend through whichever shell is running, so the caller does
+ * not need to know about the Electron crash-recovery channel.
+ */
+export const recoverBackend = async (): Promise<void> => {
+  if (isTauri()) {
+    await invoke('restart_backend')
+    return
+  }
+  const api = electronApi()
+  if (api?.restartBackend) {
+    await api.restartBackend()
+    return
+  }
+  api?.respondBackendCrash?.('restart')
+}
+
+/** Waits until the loopback API answers, so callers can refresh derived state. */
+export const waitForBackend = async (attempts = 10, delayMs = 300): Promise<boolean> => {
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    try {
+      const status = await getBackendStatus()
+      if (status.healthy) return true
+    } catch {
+      // Keep polling; the backend may still be binding the port.
+    }
+    await new Promise((resolve) => {
+      setTimeout(resolve, delayMs)
+    })
+  }
+  return false
+}
+
 export const selectFile = async (): Promise<string | null> => {
   if (isTauri()) return await invoke<string | null>('select_file')
   const selected = await electronApi()?.selectFile?.()
@@ -143,30 +176,36 @@ export const onBackendCrashed = (callback: () => void): (() => void) => {
   if (!isTauri()) {
     return electronApi()?.onBackendCrashed?.(callback) ?? (() => undefined)
   }
-  let wasRunning = false
-  let stopped = false
-  void (async () => {
-    try {
-      const status = await getBackendStatus()
-      wasRunning = status.running
-    } catch {
-      // The seed probe failed; the interval below retries.
-    }
-  })()
-  const timer: ReturnType<typeof setInterval> = setInterval(() => {
+  const state: {
+    wasRunning: boolean
+    stopped: boolean
+    ticks: number
+    timer?: ReturnType<typeof setInterval>
+  } = { wasRunning: false, stopped: false, ticks: 0 }
+  state.timer = setInterval(() => {
     void (async () => {
       try {
         const status = await getBackendStatus()
-        if (wasRunning && !status.running && !stopped) callback()
-        wasRunning = status.running
+        if (state.wasRunning && !status.running && !state.stopped) callback()
+        state.wasRunning = status.running
+        state.ticks += 1
       } catch {
         // The probe failed; the next tick retries instead of reporting a crash.
       }
     })()
   }, CRASH_POLL_MS)
+  void (async () => {
+    try {
+      const status = await getBackendStatus()
+      // Only seed before the first tick, so a slow probe cannot overwrite it.
+      if (state.ticks === 0) state.wasRunning = status.running
+    } catch {
+      // The seed probe failed; the interval keeps polling regardless.
+    }
+  })()
   return () => {
-    stopped = true
-    clearInterval(timer)
+    state.stopped = true
+    if (state.timer !== undefined) clearInterval(state.timer)
   }
 }
 

@@ -11,8 +11,13 @@ import ConfirmModal from './components/ConfirmModal'
 import ToastProvider from './components/ToastProvider'
 import CommandPalette from './components/CommandPalette'
 import { useJobs } from './hooks/useJobs'
-import { api, initializeApi } from './services/api'
-import { onBackendCrashed, respondBackendCrash } from './services/desktop'
+import { api, initializeApi, refreshApiUrl } from './services/api'
+import {
+  onBackendCrashed,
+  recoverBackend,
+  respondBackendCrash,
+  waitForBackend,
+} from './services/desktop'
 import {
   useTheme,
   useAccentColor,
@@ -181,7 +186,35 @@ function App(): React.JSX.Element {
         showCancel: true,
         onConfirm: () => {
           setBackendError(INITIAL_BACKEND_ERROR)
-          respondBackendCrash('restart')
+          void (async () => {
+            try {
+              await recoverBackend()
+            } catch (error) {
+              console.error('Failed to restart the backend', error)
+              setBackendError({
+                open: true,
+                title: t('errors.backend_restart_failed_title'),
+                message: t('errors.backend_restart_failed_message'),
+                variant: 'danger',
+                confirmLabel: t('common.exit'),
+                cancelLabel: '',
+                showCancel: false,
+                onConfirm: () => {
+                  setBackendError(INITIAL_BACKEND_ERROR)
+                  respondBackendCrash('exit')
+                },
+              })
+              return
+            }
+            // The URL is a derived value: a failed refresh is not a failed restart.
+            if (await waitForBackend()) {
+              try {
+                await refreshApiUrl()
+              } catch (error) {
+                console.error('Failed to refresh the API URL', error)
+              }
+            }
+          })()
         },
       })
     })
