@@ -8,6 +8,7 @@
 //! encoder runs, the bounded stderr tail) lands with the job runner; the line
 //! reader it needs is already here and tested.
 
+use std::collections::VecDeque;
 use std::io::{BufRead, ErrorKind, Read};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
@@ -107,7 +108,7 @@ impl ProbeRunner {
             .take()
             .ok_or_else(|| FfmpegError::Spawn("stderr pipe was not captured".to_owned()))?;
         let stdout_handle = std::thread::spawn(move || drain_capped(stdout, MAX_STDOUT_BYTES));
-        let stderr_handle = std::thread::spawn(move || drain_capped(stderr, MAX_STDERR_BYTES));
+        let stderr_handle = std::thread::spawn(move || drain_tail(stderr, MAX_STDERR_BYTES));
 
         let status = match wait_with_timeout(&mut child, self.timeout) {
             Ok(status) => status,
@@ -171,7 +172,7 @@ fn hide_console(command: &mut Command) {
     /// `CREATE_NO_WINDOW` from the Windows process creation flags.
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
-    command.creation_flags(CREATE_NO_WINDOW);
+    let _ = command.creation_flags(CREATE_NO_WINDOW);
 }
 
 /// No console to hide outside Windows (tests only).
@@ -210,6 +211,33 @@ fn wait_with_timeout(child: &mut Child, timeout: Duration) -> Result<ExitStatus,
         }
         std::thread::park_timeout(WAIT_POLL);
     }
+}
+
+/// Reads a pipe to the end, keeping the **last** `limit` bytes.
+///
+/// The final line of stderr carries the reason `FFmpeg` stopped, so the tail is
+/// more useful in the error message than the head.
+fn drain_tail<R: Read>(mut reader: R, limit: usize) -> (Vec<u8>, bool) {
+    let mut kept: VecDeque<u8> = VecDeque::new();
+    let mut truncated = false;
+    let mut chunk = [0_u8; 8_192];
+    loop {
+        match reader.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(read) => {
+                for byte in chunk.iter().take(read) {
+                    if kept.len() == limit {
+                        let _removed = kept.pop_front();
+                        truncated = true;
+                    }
+                    kept.push_back(*byte);
+                }
+            }
+            Err(error) if error.kind() == ErrorKind::Interrupted => {}
+            Err(_error) => break,
+        }
+    }
+    (kept.into_iter().collect(), truncated)
 }
 
 /// Reads a pipe to the end, keeping at most `limit` bytes.
@@ -281,12 +309,38 @@ pub fn read_lines<R: BufRead>(mut reader: R, mut on_line: impl FnMut(&str)) -> s
 /// Turns a capped byte line into text, dropping an incomplete trailing sequence.
 fn decode(bytes: &[u8], truncated: bool) -> String {
     let mut text = String::from_utf8_lossy(bytes).into_owned();
-    if truncated && text.ends_with('\u{fffd}') {
-        // The cap cut the last character in half; the replacement character it
-        // produced is not part of the message.
+    while truncated && text.ends_with('\u{fffd}') {
+        // The cap can cut a multi-byte character in half; every replacement
+        // character it produced belongs to the cut, not to the message.
         let _removed = text.pop();
     }
     text
+}
+
+/// A process that outlives the test timeout, on either platform.
+#[cfg(test)]
+#[cfg(windows)]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the timeout test needs a helper process, not ffprobe"
+)]
+fn slow_command() -> Command {
+    let mut command = Command::new("ping");
+    let _ = command.args(["-n", "6", "127.0.0.1"]);
+    command
+}
+
+/// A process that outlives the test timeout, on either platform.
+#[cfg(test)]
+#[cfg(not(windows))]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the timeout test needs a helper process, not ffprobe"
+)]
+fn slow_command() -> Command {
+    let mut command = Command::new("sleep");
+    let _ = command.arg("5");
+    command
 }
 
 #[cfg(test)]
@@ -419,25 +473,29 @@ mod tests {
     }
 
     #[test]
-    #[cfg(not(windows))]
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "the timeout path is exercised with a helper process, not ffprobe"
-    )]
     fn a_hung_child_is_killed_and_reaped() {
-        // `sleep` exists on the Linux development machine; the Windows CI runs
-        // the same path through the packaged app.
-        let mut child = std::process::Command::new("sleep")
-            .arg("5")
+        let mut child = super::slow_command()
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
             .spawn()
-            .expect("sleep starts");
+            .expect("the helper process starts");
 
         let error = super::wait_with_timeout(&mut child, Duration::from_millis(100))
             .expect_err("the child must be killed");
 
         assert!(matches!(error, FfmpegError::Timeout(_)), "{error:?}");
+    }
+
+    #[test]
+    fn a_drained_tail_keeps_the_last_bytes() {
+        let input = b"first error\nsecond error";
+
+        let (kept, truncated) = super::drain_tail(Cursor::new(input), 10);
+
+        let text = String::from_utf8_lossy(&kept);
+        assert_eq!(text.len(), 10);
+        assert!(text.ends_with("error"), "kept {text}");
+        assert!(truncated);
     }
 
     #[test]
