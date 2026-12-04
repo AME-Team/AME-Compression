@@ -17,6 +17,8 @@ pub enum FfmpegError {
     Progress(String),
     /// The binary could not be started.
     Spawn(String),
+    /// The binary ran past its timeout and was killed.
+    Timeout(String),
     /// The binary ran but exited with a failure status.
     Exit {
         /// Process exit code, when the OS reported one.
@@ -40,6 +42,9 @@ impl fmt::Display for FfmpegError {
             }
             Self::Spawn(detail) => {
                 write!(formatter, "実行ファイルを起動できませんでした（{detail}）")
+            }
+            Self::Timeout(detail) => {
+                write!(formatter, "処理が時間内に終わりませんでした（{detail}）")
             }
             Self::Exit { code, reason } => match code {
                 Some(exit_code) => write!(
@@ -65,6 +70,7 @@ mod tests {
             FfmpegError::Number("frame = abc".to_owned()).to_string(),
             FfmpegError::Progress("progress=sideways".to_owned()).to_string(),
             FfmpegError::Spawn("ffprobe: not found".to_owned()).to_string(),
+            FfmpegError::Timeout("ffprobe did not finish within 30s".to_owned()).to_string(),
             FfmpegError::Exit {
                 code: Some(1),
                 reason: "Invalid data".to_owned(),
