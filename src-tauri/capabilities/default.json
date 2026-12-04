@@ -1,0 +1,7 @@
+{
+  "$schema": "https://schema.tauri.app/config/2/capability",
+  "identifier": "default",
+  "description": "Permissions for the main window: core APIs, file dialogs and desktop notifications.",
+  "windows": ["main"],
+  "permissions": ["core:default", "dialog:default", "notification:default"]
+}
