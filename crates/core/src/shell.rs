@@ -64,6 +64,23 @@ mod tests {
     }
 
     #[test]
+    fn an_existing_virtualenv_wins_over_path_python() {
+        let root = std::env::temp_dir().join("ame-core-shell-tests");
+        let scripts = root.join(".venv").join("Scripts");
+        assert!(
+            std::fs::create_dir_all(&scripts).is_ok(),
+            "the fake virtualenv must be creatable"
+        );
+        let interpreter = scripts.join("python.exe");
+        assert!(
+            std::fs::write(&interpreter, b"").is_ok(),
+            "the fake interpreter must be writable"
+        );
+        assert_eq!(python_executable(&root), interpreter);
+        drop(std::fs::remove_dir_all(&root));
+    }
+
+    #[test]
     fn a_missing_virtualenv_falls_back_to_path_python() {
         let empty = Path::new("does-not-exist-ame-core-test");
         assert_eq!(python_executable(empty), PathBuf::from("python"));
