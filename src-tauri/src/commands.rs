@@ -48,9 +48,10 @@ pub const fn get_api_url() -> &'static str {
 )]
 #[must_use]
 pub async fn get_backend_status(app: AppHandle) -> BackendStatus {
-    let state = app.state::<BackendState>();
-    let running = state.running();
-    let error = state.last_error();
+    let (running, error) = {
+        let state = app.state::<BackendState>();
+        (state.running(), state.last_error())
+    };
     // The TCP probe blocks for up to HEALTH_TIMEOUT, so it must not run on the
     // UI thread that owns a synchronous command.
     let healthy = tauri::async_runtime::spawn_blocking(BackendState::healthy)
