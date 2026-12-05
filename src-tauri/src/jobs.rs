@@ -364,6 +364,66 @@ impl Drop for PassLog {
     }
 }
 
+/// Operator settings that shape the queue.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct JobSettings {
+    /// How many encodes may run at once.
+    pub max_concurrent: usize,
+    /// Deadline for one encode; `None` runs without a limit.
+    pub deadline: Option<Duration>,
+}
+
+impl Default for JobSettings {
+    fn default() -> Self {
+        Self {
+            max_concurrent: 2,
+            deadline: Some(Duration::from_hours(6)),
+        }
+    }
+}
+
+impl JobSettings {
+    /// Reads the keys this layer understands from the existing settings file.
+    ///
+    /// A missing file, unreadable file, malformed JSON or missing key all fall
+    /// back to the default: settings must never stop the window from opening.
+    #[must_use]
+    pub fn load(path: &std::path::Path) -> Self {
+        let defaults = Self::default();
+        let Ok(text) = std::fs::read_to_string(path) else {
+            return defaults;
+        };
+        let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else {
+            return defaults;
+        };
+        let max_concurrent = value
+            .get("max_concurrent")
+            .and_then(serde_json::Value::as_u64)
+            .and_then(|slots| usize::try_from(slots).ok())
+            .filter(|slots| *slots > 0)
+            .unwrap_or(defaults.max_concurrent);
+        let deadline = value
+            .get("encode_timeout_hours")
+            .and_then(serde_json::Value::as_u64)
+            .map_or(defaults.deadline, |hours| {
+                hours.checked_mul(3_600).map(Duration::from_secs)
+            });
+        Self {
+            max_concurrent,
+            deadline,
+        }
+    }
+
+    /// Where the Flask tree keeps `settings.json` on this platform.
+    #[must_use]
+    pub fn default_path() -> Option<PathBuf> {
+        let base = std::env::var_os("APPDATA")
+            .map(PathBuf::from)
+            .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))?;
+        Some(base.join("AmeCompression").join("settings.json"))
+    }
+}
+
 /// Shared state for the worker threads.
 #[expect(
     missing_debug_implementations,
