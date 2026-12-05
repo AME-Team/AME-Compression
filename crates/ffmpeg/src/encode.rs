@@ -1,11 +1,13 @@
 //! Streaming execution of an `FFmpeg` encode.
 //!
-//! `FFmpeg` writes progress as `key=value` lines: the `-progress pipe:1` output
-//! arrives on stdout, and the default status lines arrive on stderr together
-//! with the banners, warnings and the final `Stream mapping`. The loop here
-//! pumps both pipes, feeds a [`ProgressParser`], keeps only the non-progress
-//! lines in a [`LogTail`] for failure reports, and stops the process as soon as
-//! the caller cancels.
+//! Progress comes from `-progress pipe:1`, which [`crate::VideoCommand`] always
+//! passes: that stream is line-separated `key=value` output on stdout, and
+//! [`ProgressParser`] emits an update on each `progress=` line. Stderr carries
+//! the banners, warnings and the final `Stream mapping`; its default status
+//! line is rewritten with `\r` instead of `\n`, so [`pump_lines`] joins those
+//! fragments into one bounded line rather than treating them as progress. The
+//! loop keeps only the non-progress lines in a [`LogTail`] for failure reports
+//! and stops the process as soon as the caller cancels.
 //!
 //! Mirrors `backend/video.py:_run_ffmpeg`, which merges the two pipes and
 //! checks the cancellation source once per line. Reading them separately lets
@@ -397,6 +399,59 @@ mod tests {
         let lines: Vec<String> = receiver.into_iter().collect();
 
         assert_eq!(lines, vec!["no trailing newline".to_owned()]);
+    }
+
+    /// A shell that writes `marker` after a couple of seconds, on either
+    /// platform: the test drops the guard well before that.
+    #[cfg(windows)]
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the Drop safety net needs a helper process, not ffmpeg"
+    )]
+    fn writer(marker: &std::path::Path) -> Command {
+        let mut command = Command::new("cmd");
+        let _ = command.args([
+            "/C",
+            &format!(
+                "ping -n 3 127.0.0.1 >NUL & copy NUL \"{}\"",
+                marker.display()
+            ),
+        ]);
+        command
+    }
+
+    /// A shell that writes `marker` after a couple of seconds, on either
+    /// platform: the test drops the guard well before that.
+    #[cfg(not(windows))]
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the Drop safety net needs a helper process, not ffmpeg"
+    )]
+    fn writer(marker: &std::path::Path) -> Command {
+        let mut command = Command::new("sh");
+        let _ = command.args(["-c", &format!("sleep 2; : > '{}'", marker.display())]);
+        command
+    }
+
+    #[test]
+    fn dropping_the_guard_kills_the_child_before_it_writes() {
+        let directory = std::env::temp_dir().join(format!("ame-guard-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).expect("the temp directory is writable");
+        let marker = directory.join("marker.txt");
+
+        let mut command = writer(&marker);
+        let child = crate::process::spawn(&mut command).expect("the helper starts");
+        {
+            let _guard = super::ChildGuard::new(child);
+        }
+
+        // Wait past the child's write deadline without sleeping: a channel
+        // timeout keeps the test free of `thread::sleep`.
+        let (_sender, receiver) = std::sync::mpsc::channel::<()>();
+        let _waited = receiver.recv_timeout(Duration::from_secs(3));
+
+        assert!(!marker.exists(), "the killed child must not write");
+        let _removed = std::fs::remove_dir_all(&directory);
     }
 
     #[test]
