@@ -401,7 +401,7 @@ mod tests {
         assert_eq!(lines, vec!["no trailing newline".to_owned()]);
     }
 
-    /// A helper that writes `marker` after two seconds.
+    /// A helper that writes `marker` after one second.
     ///
     /// PowerShell is used on Windows rather than `cmd` because `ping -n 3 … &
     /// copy NUL "<path>"` silently fails to create the file under GitHub
@@ -420,7 +420,7 @@ mod tests {
                 "-NonInteractive",
                 "-Command",
                 &format!(
-                    "Start-Sleep -Seconds 2; New-Item -ItemType File -Force -Path '{}' | Out-Null",
+                    "Start-Sleep -Seconds 1; New-Item -ItemType File -Force -Path '{}' | Out-Null",
                     marker.display()
                 ),
             ]);
@@ -429,7 +429,7 @@ mod tests {
         #[cfg(not(windows))]
         let mut command = {
             let mut command = Command::new("sh");
-            let _ = command.args(["-c", &format!("sleep 2; : > '{}'", marker.display())]);
+            let _ = command.args(["-c", &format!("sleep 1; : > '{}'", marker.display())]);
             command
         };
         command
@@ -474,10 +474,12 @@ mod tests {
             let _guard = super::ChildGuard::new(child);
         }
 
-        // Wait past the child's write deadline without sleeping: a channel
-        // timeout keeps the test free of `thread::sleep`.
+        // Wait well past the child's write deadline without sleeping: a channel
+        // timeout keeps the test free of `thread::sleep`. The margin has to
+        // survive a loaded CI runner, where process start-up alone can take
+        // seconds.
         let (_sender, receiver) = std::sync::mpsc::channel::<()>();
-        let _waited = receiver.recv_timeout(Duration::from_secs(3));
+        let _waited = receiver.recv_timeout(Duration::from_secs(5));
 
         assert!(!marker.exists(), "the killed child must not write");
         let _removed = std::fs::remove_dir_all(&directory);
