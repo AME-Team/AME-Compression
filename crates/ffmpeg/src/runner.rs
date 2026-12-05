@@ -216,16 +216,31 @@ fn wait_with_timeout(child: &mut Child, timeout: Duration) -> Result<ExitStatus,
             drop(reaped);
             if let Some(error) = kill_error {
                 return Err(FfmpegError::Timeout(format!(
-                    "ffprobe did not finish within {}s and could not be stopped: {error}",
-                    timeout.as_secs()
+                    "ffprobe did not finish within {} and could not be stopped: {error}",
+                    format_timeout(timeout)
                 )));
             }
             return Err(FfmpegError::Timeout(format!(
-                "ffprobe did not finish within {}s",
-                timeout.as_secs()
+                "ffprobe did not finish within {}",
+                format_timeout(timeout)
             )));
         }
         std::thread::park_timeout(WAIT_POLL);
+    }
+}
+
+/// Renders a timeout for the user without losing the fraction.
+///
+/// `Duration::as_secs` truncates, so a 120 ms budget would read as `0s` and a
+/// 1.5 s budget as `1s`; both would understate how long the process was given.
+fn format_timeout(timeout: Duration) -> String {
+    let millis = timeout.as_millis();
+    if millis < 1_000 {
+        format!("{millis}ms")
+    } else if millis.is_multiple_of(1_000) {
+        format!("{}s", timeout.as_secs())
+    } else {
+        format!("{:.1}s", timeout.as_secs_f64())
     }
 }
 
@@ -650,6 +665,27 @@ mod tests {
         assert!(
             started.elapsed() >= Duration::from_millis(100),
             "the wait must actually elapse before killing"
+        );
+    }
+
+    #[test]
+    fn a_short_timeout_is_reported_in_milliseconds() {
+        assert_eq!(super::format_timeout(Duration::from_millis(120)), "120ms");
+        assert_eq!(super::format_timeout(Duration::from_millis(999)), "999ms");
+    }
+
+    #[test]
+    fn a_whole_number_of_seconds_keeps_the_plain_form() {
+        assert_eq!(super::format_timeout(Duration::from_secs(1)), "1s");
+        assert_eq!(super::format_timeout(Duration::from_secs(30)), "30s");
+    }
+
+    #[test]
+    fn a_fractional_second_keeps_its_fraction() {
+        assert_eq!(super::format_timeout(Duration::from_millis(1_500)), "1.5s");
+        assert_eq!(
+            super::format_timeout(Duration::from_millis(30_500)),
+            "30.5s"
         );
     }
 

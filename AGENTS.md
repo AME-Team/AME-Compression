@@ -344,6 +344,7 @@ MediaProfile (TypeScript インターフェース、profiles.ts)
 ffmpeg -i <入力> -y \
   -vf "scale=W:H,fps=FPS" \
   -c:v libsvtav1 -crf <0-63> -b:v 0 -preset <0-13> \
+  [-svtav1-params "tune=0:enable-qm=1"] [-pix_fmt yuv420p10le] \
   [-af "afftdn=nr=N,volume=GdB"] -c:a aac -b:a <ビットレート> \
   [-movflags +faststart] \
   <出力>

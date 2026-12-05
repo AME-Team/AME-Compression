@@ -15,6 +15,9 @@ pub const MAX_HEIGHT: u32 = 2160;
 /// Default CRF value for single-pass SVT-AV1 encoding.
 pub const DEFAULT_CRF: u8 = 25;
 
+/// Default SVT-AV1 speed preset; higher values encode faster.
+pub const DEFAULT_PRESET: u8 = 6;
+
 /// Lowest accepted CRF value (highest quality).
 pub const CRF_MIN: u8 = 0;
 
