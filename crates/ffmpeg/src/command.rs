@@ -231,16 +231,78 @@ impl VideoCommand {
     }
 }
 
+/// A user-supplied volume setting, before it becomes a decibel value.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum VolumeGain {
+    /// `"3dB"` — already written in decibels.
+    Decibels(f32),
+    /// `"1.5"` — a multiplier, converted with `20 * log10(m)`.
+    Multiplier(f32),
+    /// `"auto"` — needs a loudness analysis pass.
+    Auto,
+}
+
+/// Parses the three shapes the window sends for volume gain.
+///
+/// `"3dB"` is taken literally (`3.45dB` stays `3.45`), `"1.5"` is a multiplier
+/// (so `3.5 dB`, not `1.5 dB`), and `"auto"` is deferred. Only the multiplier
+/// is rounded, and the suffix is matched case-insensitively, both because the
+/// Python tree does exactly that.
+#[must_use]
+pub fn parse_volume_gain(raw: &str) -> Option<VolumeGain> {
+    let text = raw.trim();
+    if text.is_empty() {
+        return None;
+    }
+    if text.eq_ignore_ascii_case("auto") {
+        return Some(VolumeGain::Auto);
+    }
+    text.get(..text.len().saturating_sub(2))
+        .filter(|_| text.to_ascii_lowercase().ends_with("db"))
+        .map_or_else(
+            || {
+                text.parse::<f32>()
+                    .ok()
+                    .filter(|value| *value > 0.0)
+                    .map(|value| VolumeGain::Multiplier(round_to_tenth(20.0 * value.log10())))
+            },
+            |decibels| {
+                decibels
+                    .trim()
+                    .parse::<f32>()
+                    .ok()
+                    .map(VolumeGain::Decibels)
+            },
+        )
+}
+
+/// Renders a decibel value the way `str(float)` does in Python.
+///
+/// `3.0` becomes `"3.0"` (not `"3"`) and `3.45` stays `"3.45"`, so the command
+/// matches the Python tree byte for byte.
+fn format_decibels(value: f32) -> String {
+    if value.fract() == 0.0 {
+        format!("{value:.1}")
+    } else {
+        format!("{value}")
+    }
+}
+
+/// Rounds to one decimal place the way `round(x, 1)` does in Python.
+fn round_to_tenth(value: f32) -> f32 {
+    (value * 10.0).round() / 10.0
+}
+
 /// Builds the `-af` chain for volume gain and denoise.
 ///
 /// Mirrors `backend/video.py:_prepare_audio_args` + `volume.py:
 /// build_audio_filter`: a denoise level of `0.0` means "off", and the noise
 /// reduction is scaled to the `afftdn` range (0.01–97) with two decimals.
 ///
-/// `gain_db` is in decibels: the window sends `"auto"` / `"1.5"` /
-/// `"3dB"`, so the caller converts before calling (`parse_volume_gain` in the
-/// Python tree — ported in the shell layer). Both values are rendered with one
-/// decimal because the Python output is the byte-for-byte reference.
+/// `gain_db` is in decibels: the window sends `"auto"` / `"1.5"` / `"3dB"`, so
+/// the caller converts first with [`parse_volume_gain`]. The gain is rendered
+/// the way `str(float)` renders it — `3.0` keeps one decimal, `3.45` keeps its
+/// own digits — because the Python output is the byte-for-byte reference.
 #[must_use]
 pub fn build_audio_filter(gain_db: Option<f32>, denoise_level: Option<f32>) -> Option<String> {
     let mut filters = Vec::new();
@@ -249,7 +311,7 @@ pub fn build_audio_filter(gain_db: Option<f32>, denoise_level: Option<f32>) -> O
         filters.push(format!("afftdn=nr={reduction:.2}"));
     }
     if let Some(gain) = gain_db {
-        filters.push(format!("volume={gain:.1}dB"));
+        filters.push(format!("volume={}dB", format_decibels(gain)));
     }
     if filters.is_empty() {
         None
@@ -534,9 +596,59 @@ mod tests {
             Some("volume=3.0dB".to_owned())
         );
         assert_eq!(
+            super::build_audio_filter(Some(3.45), None),
+            Some("volume=3.45dB".to_owned()),
+            "Python keeps two decimals when the input has them"
+        );
+        assert_eq!(
             super::build_audio_filter(Some(-2.5), Some(0.25)),
             Some("afftdn=nr=24.25,volume=-2.5dB".to_owned())
         );
+    }
+
+    #[test]
+    fn the_three_volume_shapes_are_parsed_like_python() {
+        assert_eq!(
+            super::parse_volume_gain("3dB"),
+            Some(super::VolumeGain::Decibels(3.0))
+        );
+        assert_eq!(
+            super::parse_volume_gain("3DB"),
+            Some(super::VolumeGain::Decibels(3.0)),
+            "the suffix is matched case-insensitively"
+        );
+        assert_eq!(
+            super::parse_volume_gain("3.45dB"),
+            Some(super::VolumeGain::Decibels(3.45)),
+            "an explicit decibel value is never rounded"
+        );
+        assert_eq!(
+            super::parse_volume_gain("1.5"),
+            Some(super::VolumeGain::Multiplier(3.5)),
+            "a bare number is a multiplier: 20*log10(1.5) = 3.5"
+        );
+        assert_eq!(
+            super::parse_volume_gain("3"),
+            Some(super::VolumeGain::Multiplier(9.5)),
+            "20*log10(3) = 9.5"
+        );
+        assert_eq!(
+            super::parse_volume_gain("auto"),
+            Some(super::VolumeGain::Auto)
+        );
+        assert_eq!(
+            super::parse_volume_gain("AUTO"),
+            Some(super::VolumeGain::Auto)
+        );
+        assert_eq!(super::parse_volume_gain(""), None);
+        assert_eq!(super::parse_volume_gain("   "), None);
+        assert_eq!(
+            super::parse_volume_gain("0"),
+            None,
+            "a zero multiplier is mute"
+        );
+        assert_eq!(super::parse_volume_gain("-1"), None);
+        assert_eq!(super::parse_volume_gain("loud"), None);
     }
 
     #[test]
