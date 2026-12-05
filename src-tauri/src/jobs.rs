@@ -405,12 +405,14 @@ impl JobSettings {
             .filter(|slots| *slots > 0)
             .unwrap_or(defaults.max_concurrent);
         // `0` means "no deadline", the same as leaving the key out.
-        let deadline = value
+        let deadline = match value
             .get("encode_timeout_hours")
             .and_then(serde_json::Value::as_u64)
-            .map_or(defaults.deadline, |hours| {
-                hours.checked_mul(3_600).map(Duration::from_secs)
-            });
+        {
+            None => defaults.deadline,
+            Some(0) => None,
+            Some(hours) => hours.checked_mul(3_600).map(Duration::from_secs),
+        };
         Self {
             max_concurrent,
             deadline,
