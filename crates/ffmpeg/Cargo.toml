@@ -12,6 +12,7 @@ categories = ["multimedia::video"]
 
 [dependencies]
 ame-core = { path = "../core", version = "0.1.0" }
+num-traits = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 

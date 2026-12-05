@@ -2,13 +2,21 @@
 
 pub mod backend;
 pub mod commands;
+pub mod jobs;
 
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use tauri::{Manager, RunEvent};
 
 use backend::BackendState;
 use commands::AppPaths;
+
+/// Worker threads (= concurrent encodes) the queue may run at once.
+const WORKER_SLOTS: usize = 2;
+
+/// Deadline for one encode; a hung encoder is stopped instead of blocking a slot.
+const ENCODE_DEADLINE: Duration = Duration::from_hours(6);
 
 /// Directory the Python sidecar is started from.
 ///
@@ -46,6 +54,19 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             if !app.manage(AppPaths { root: root.clone() }) {
                 return Err(std::io::Error::other("AppPaths was already managed").into());
             }
+            // Phase 2 wiring: the queue and its workers are ready, but the
+            // window still posts jobs through Flask until Phase 3 switches it
+            // over. The encoder path is a plain name until Phase 4 bundles it.
+            let jobs = jobs::AppJobs::new(
+                PathBuf::from("ffmpeg"),
+                app.handle().clone(),
+                WORKER_SLOTS,
+                Some(ENCODE_DEADLINE),
+            );
+            jobs.start_workers(WORKER_SLOTS);
+            if !app.manage(jobs) {
+                return Err(std::io::Error::other("AppJobs was already managed").into());
+            }
             let config = ame_core::shell::runtime_config(cfg!(debug_assertions));
             if let Err(message) = state.start(root.as_path(), config) {
                 // The message is stored in `BackendState` and returned by
@@ -62,7 +83,11 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             commands::select_file,
             commands::select_files,
             commands::send_notification,
-            commands::set_theme_color
+            commands::set_theme_color,
+            jobs::enqueue_video,
+            jobs::cancel_job,
+            jobs::list_jobs,
+            jobs::worker_error
         ])
         .build(tauri::generate_context!())?;
     app.run(|handle, event| {

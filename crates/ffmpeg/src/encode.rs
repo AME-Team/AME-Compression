@@ -13,6 +13,7 @@
 //! checks the cancellation source once per line. Reading them separately lets
 //! the loop notice cancellation even when the encoder is silent.
 
+use std::ffi::OsString;
 use std::io::Read;
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
@@ -111,6 +112,24 @@ pub fn run(
         EncodeExit::Finished(finished.code())
     });
     Ok(EncodeOutcome { exit, log })
+}
+
+/// Builds a [`Command`] from an argument vector, program first.
+///
+/// The shell cannot call `Command::new` itself (the workspace lints reserve
+/// spawning for this crate), so the argument vector a [`crate::VideoCommand`]
+/// produces is turned into a process here.
+#[must_use]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "turning the built argument vector into the ffmpeg process is this crate's job"
+)]
+pub fn command_from_args(args: &[OsString]) -> Option<Command> {
+    let mut iter = args.iter();
+    let program = iter.next()?;
+    let mut command = Command::new(program);
+    let _ = command.args(iter);
+    Some(command)
 }
 
 /// Owns the child process so an early return — including a panic in the
@@ -245,6 +264,7 @@ fn drain(
 
 #[cfg(test)]
 mod tests {
+    use std::ffi::OsString;
     use std::process::Command;
     use std::time::{Duration, Instant};
 
@@ -497,6 +517,20 @@ mod tests {
 
         assert_eq!(lines.len(), 1);
         assert_eq!(lines.first().map(String::len), Some(super::MAX_LINE_BYTES));
+    }
+
+    #[test]
+    fn an_argument_vector_becomes_a_command() {
+        let args = vec![
+            OsString::from("cmd"),
+            OsString::from("/C"),
+            OsString::from("exit 9"),
+        ];
+
+        let command = super::command_from_args(&args).expect("the vector has a program");
+
+        assert!(format!("{command:?}").contains("exit 9"));
+        assert!(super::command_from_args(&[]).is_none());
     }
 
     #[test]
