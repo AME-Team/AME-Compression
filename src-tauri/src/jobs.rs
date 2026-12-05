@@ -22,6 +22,9 @@ use ame_jobs::{JobOutcome, Queue};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, State};
 
+/// The window's compression-mode string for a target-size encode.
+const COMPRESSION_MODE_TARGET_SIZE: &str = "target_size";
+
 /// How long an idle worker waits before looking for work again.
 const IDLE_POLL: Duration = Duration::from_millis(100);
 
@@ -99,6 +102,10 @@ pub struct JobView {
     pub cancel_requested: bool,
     /// Failure detail, when the job failed.
     pub message: Option<String>,
+    /// Size of the produced file, once it exists.
+    pub output_bytes: Option<u64>,
+    /// Whether a requested target size was met.
+    pub target_size_achieved: Option<bool>,
 }
 
 /// Runs `FFmpeg` for one queued job.
@@ -108,9 +115,92 @@ pub struct FfmpegEncoder {
     pub ffmpeg: PathBuf,
     /// Window handle used to stream progress events.
     pub app: AppHandle,
+    /// Output size and target outcome, keyed by job id.
+    pub results: Arc<parking_lot::Mutex<std::collections::HashMap<u64, JobResult>>>,
+}
+
+/// What the encoder learned about a finished job.
+#[derive(Debug, Clone, Copy)]
+pub struct JobResult {
+    /// Size of the produced file, in bytes.
+    pub output_bytes: u64,
+    /// Whether the file stayed within a requested target.
+    pub target_size_achieved: Option<bool>,
+}
+
+impl FfmpegEncoder {
+    /// Turns a size target into a bitrate budget, when one was requested.
+    ///
+    /// # Errors
+    ///
+    /// Returns a user-facing message when the target cannot be honoured.
+    fn bitrate_plan(
+        request: &VideoJobRequest,
+    ) -> Result<Option<ame_core::target::TargetBitratePlan>, String> {
+        // Python switches on the mode alone; a stray target size with
+        // `"crf"` must not silently change the path.
+        if request.compression_mode.as_deref() != Some(COMPRESSION_MODE_TARGET_SIZE) {
+            return Ok(None);
+        }
+        let input_size = std::fs::metadata(&request.input)
+            .map_err(|error| format!("入力ファイルの大きさを取得できませんでした（{error}）。"))?
+            .len();
+        let duration = request
+            .duration_us
+            .map(|micros| Duration::from_micros(micros).as_secs_f64());
+        let audio = format!("{}k", request.audio_bitrate_kbps);
+        ame_core::target::resolve_target_bitrate(
+            input_size,
+            duration,
+            Some(&audio),
+            ame_core::target::SizeTarget::from_parts(
+                request.target_size_bytes,
+                request.target_size_percent,
+            ),
+            request.audio_enabled,
+        )
+        .map(Some)
+        .map_err(|error| error.to_string())
+    }
+
+    /// Records the produced size, and whether it stayed within the target.
+    fn record_result(&self, id: u64, output: &PathBuf, target: Option<u64>) {
+        let Ok(metadata) = std::fs::metadata(output) else {
+            return;
+        };
+        let output_bytes = metadata.len();
+        let _previous = self.results.lock().insert(
+            id,
+            JobResult {
+                output_bytes,
+                target_size_achieved: target.map(|limit| output_bytes <= limit),
+            },
+        );
+        self.prune_results();
+    }
+
+    /// Keeps the result map bounded, mirroring the queue's history limit.
+    #[expect(
+        clippy::significant_drop_tightening,
+        reason = "the prune must decide and remove under one lock"
+    )]
+    fn prune_results(&self) {
+        const KEEP: usize = 32;
+        let mut results = self.results.lock();
+        while results.len() > KEEP {
+            let Some(oldest) = results.keys().min().copied() else {
+                break;
+            };
+            let _removed = results.remove(&oldest);
+        }
+    }
 }
 
 impl Encode for FfmpegEncoder {
+    #[expect(
+        clippy::too_many_lines,
+        reason = "the single-pass and two-pass paths share the progress contract"
+    )]
     fn encode(&self, job: &Job, cancel: &CancelToken, progress: ProgressSink<'_>) -> JobOutcome {
         let Some(request) = job.payload.downcast_ref::<VideoJobRequest>() else {
             return JobOutcome::Failed("ジョブの内容を読み取れませんでした。".to_owned());
@@ -149,41 +239,136 @@ impl Encode for FfmpegEncoder {
         command.ten_bit = request.ten_bit;
         command.visual_tuning = request.visual_tuning;
 
-        let args = command.single_pass((request.source_width, request.source_height));
-        let Some(process) = command_from_args(&args) else {
-            return JobOutcome::Failed("FFmpeg の起動引数を組み立てられませんでした。".to_owned());
+        let id = job.id.value();
+        let duration_us = request.duration_us;
+        let source = (request.source_width, request.source_height);
+
+        let plan = match Self::bitrate_plan(request) {
+            Ok(plan) => plan,
+            Err(message) => return JobOutcome::Failed(message),
         };
 
-        let id = job.id.value();
-        let app = self.app.clone();
-        let duration_us = request.duration_us;
-        let mut sink = |update: ProgressUpdate| {
-            // A container with no duration has no denominator: report nothing
-            // rather than a fraction the UI cannot justify.
-            if let Some(fraction) = duration_us.and_then(|total| update.fraction_of(total)) {
-                // The queue records the value the job list renders; the event
-                // carries the same value to the window.
-                progress(fraction);
-                let _sent = app.emit("job-progress", JobProgress { id, fraction });
+        // One closure drives every pass; `base`/`span` put pass 1 in the first
+        // half of the bar and pass 2 in the second.
+        let mut run = |args: &[std::ffi::OsString],
+                       base: f64,
+                       span: f64|
+         -> Result<ame_ffmpeg::EncodeOutcome, String> {
+            let Some(process) = command_from_args(args) else {
+                return Err("FFmpeg の起動引数を組み立てられませんでした。".to_owned());
+            };
+            let mut sink = |update: ProgressUpdate| {
+                // A container with no duration has no denominator: report
+                // nothing rather than a fraction the UI cannot justify.
+                if let Some(fraction) = duration_us.and_then(|total| update.fraction_of(total)) {
+                    let value = fraction.mul_add(span, base);
+                    // The queue records what the list renders; the event
+                    // carries the same value to the window.
+                    progress(value);
+                    let _sent = self.app.emit(
+                        "job-progress",
+                        JobProgress {
+                            id,
+                            fraction: value,
+                        },
+                    );
+                }
+            };
+            run_encode(process, cancel, &mut sink).map_err(|error| error.to_string())
+        };
+
+        let outcome = if let Some(budget) = plan {
+            let pass_log = PassLog::new(&request.output);
+            let (pass1, pass2) = command.two_pass(
+                source,
+                BitrateKbps::from_kbps(budget.video_kbps),
+                pass_log.path(),
+            );
+            let first = match run(&pass1, 0.0, 0.5) {
+                Ok(outcome) => outcome,
+                Err(message) => return JobOutcome::Failed(message),
+            };
+            match first.exit {
+                EncodeExit::Cancelled => return JobOutcome::Cancelled,
+                EncodeExit::Finished(Some(0)) => {}
+                EncodeExit::Finished(_) => {
+                    return JobOutcome::Failed(format!(
+                        "1 パス目の解析に失敗しました（{}）。",
+                        last_meaningful_line(&first.log)
+                    ));
+                }
+            }
+            match run(&pass2, 0.5, 0.5) {
+                Ok(outcome) => outcome,
+                Err(message) => return JobOutcome::Failed(message),
+            }
+        } else {
+            let args = command.single_pass(source);
+            match run(&args, 0.0, 1.0) {
+                Ok(outcome) => outcome,
+                Err(message) => return JobOutcome::Failed(message),
             }
         };
 
-        match run_encode(process, cancel, &mut sink) {
-            Ok(outcome) => match outcome.exit {
-                EncodeExit::Finished(Some(0)) => JobOutcome::Completed,
-                EncodeExit::Cancelled => JobOutcome::Cancelled,
-                EncodeExit::Finished(_code) => JobOutcome::Failed(format!(
-                    "エンコードに失敗しました（{}）。",
-                    last_meaningful_line(&outcome.log)
-                )),
-            },
-            Err(error) => JobOutcome::Failed(error.to_string()),
+        match outcome.exit {
+            EncodeExit::Finished(Some(0)) => {
+                self.record_result(id, &request.output, plan.map(|budget| budget.target_bytes));
+                JobOutcome::Completed
+            }
+            EncodeExit::Cancelled => JobOutcome::Cancelled,
+            EncodeExit::Finished(_code) => JobOutcome::Failed(format!(
+                "エンコードに失敗しました（{}）。",
+                last_meaningful_line(&outcome.log)
+            )),
+        }
+    }
+}
+
+/// Statistics file prefix for one two-pass encode.
+///
+/// Lives in the temporary directory and deletes itself, so a failed or
+/// cancelled pass leaves nothing behind in the user's output folder.
+struct PassLog {
+    /// Path used as the `-passlogfile` argument.
+    path: PathBuf,
+}
+
+impl PassLog {
+    /// Reserves a unique prefix under the system temporary directory.
+    fn new(output: &std::path::Path) -> Self {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let stem = output.file_stem().map_or_else(
+            || "encode".to_owned(),
+            |stem| stem.to_string_lossy().into_owned(),
+        );
+        let unique = NEXT.fetch_add(1, Ordering::Relaxed);
+        let mut path = std::env::temp_dir();
+        path.push(format!("{stem}-{}-{unique}", std::process::id()));
+        Self { path }
+    }
+
+    /// The prefix to hand to `FFmpeg`.
+    fn path(&self) -> &std::path::Path {
+        &self.path
+    }
+}
+
+impl Drop for PassLog {
+    fn drop(&mut self) {
+        for suffix in ["-0.log", "-0.log.mbtree"] {
+            let mut path = self.path.as_os_str().to_owned();
+            path.push(suffix);
+            drop(std::fs::remove_file(PathBuf::from(path)));
         }
     }
 }
 
 /// Shared state for the worker threads.
-#[derive(Debug)]
+#[expect(
+    missing_debug_implementations,
+    reason = "the state is owned by Tauri and never printed"
+)]
 pub struct AppJobs {
     /// The queue every worker pulls from.
     queue: Arc<Queue>,
@@ -195,6 +380,8 @@ pub struct AppJobs {
     startup_error: parking_lot::Mutex<Option<String>>,
     /// Handles of the running workers, so a new job can wake them.
     workers: parking_lot::Mutex<Vec<thread::JoinHandle<()>>>,
+    /// Output sizes, shared with the encoder.
+    results: Arc<parking_lot::Mutex<std::collections::HashMap<u64, JobResult>>>,
 }
 
 impl AppJobs {
@@ -209,9 +396,15 @@ impl AppJobs {
         max_concurrent: usize,
         deadline: Option<Duration>,
     ) -> Self {
+        let results = Arc::new(parking_lot::Mutex::new(std::collections::HashMap::new()));
         Self {
             queue: Arc::new(Queue::new(max_concurrent, 32)),
-            encoder: Arc::new(FfmpegEncoder { ffmpeg, app }),
+            encoder: Arc::new(FfmpegEncoder {
+                ffmpeg,
+                app,
+                results: Arc::clone(&results),
+            }),
+            results,
             deadline,
             startup_error: parking_lot::Mutex::new(None),
             workers: parking_lot::Mutex::new(Vec::new()),
@@ -272,6 +465,16 @@ impl AppJobs {
                 state: describe_state(&job.state),
                 progress: job.progress,
                 cancel_requested: job.cancel_requested,
+                output_bytes: self
+                    .results
+                    .lock()
+                    .get(&job.id.value())
+                    .map(|result| result.output_bytes),
+                target_size_achieved: self
+                    .results
+                    .lock()
+                    .get(&job.id.value())
+                    .and_then(|result| result.target_size_achieved),
                 message: match &job.state {
                     ame_jobs::JobState::Queued
                     | ame_jobs::JobState::Running
