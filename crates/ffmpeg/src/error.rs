@@ -15,6 +15,17 @@ pub enum FfmpegError {
     Number(String),
     /// The `-progress` stream reported a status this crate does not know.
     Progress(String),
+    /// The binary could not be started.
+    Spawn(String),
+    /// The binary ran past its timeout and was killed.
+    Timeout(String),
+    /// The binary ran but exited with a failure status.
+    Exit {
+        /// Process exit code, when the OS reported one.
+        code: Option<i32>,
+        /// Last stderr the process wrote, trimmed.
+        reason: String,
+    },
 }
 
 impl fmt::Display for FfmpegError {
@@ -29,6 +40,19 @@ impl fmt::Display for FfmpegError {
             Self::Progress(detail) => {
                 write!(formatter, "進捗情報を読み取れませんでした（{detail}）")
             }
+            Self::Spawn(detail) => {
+                write!(formatter, "実行ファイルを起動できませんでした（{detail}）")
+            }
+            Self::Timeout(detail) => {
+                write!(formatter, "処理が時間内に終わりませんでした（{detail}）")
+            }
+            Self::Exit { code, reason } => match code {
+                Some(exit_code) => write!(
+                    formatter,
+                    "処理が異常終了しました（終了コード {exit_code}: {reason}）"
+                ),
+                None => write!(formatter, "処理が異常終了しました（{reason}）"),
+            },
         }
     }
 }
@@ -45,6 +69,13 @@ mod tests {
             FfmpegError::Probe("streams is missing".to_owned()).to_string(),
             FfmpegError::Number("frame = abc".to_owned()).to_string(),
             FfmpegError::Progress("progress=sideways".to_owned()).to_string(),
+            FfmpegError::Spawn("ffprobe: not found".to_owned()).to_string(),
+            FfmpegError::Timeout("ffprobe did not finish within 30s".to_owned()).to_string(),
+            FfmpegError::Exit {
+                code: Some(1),
+                reason: "Invalid data".to_owned(),
+            }
+            .to_string(),
         ];
         for message in messages {
             assert!(message.contains('（'), "{message} keeps the detail");

@@ -110,4 +110,5 @@ jobs:
           git diff "origin/${{ github.base_ref }}...HEAD" > pr.diff
           # The Tauri shell is exercised by the Windows build and the manual
           # E2E pass, not by unit tests yet, so its mutants would always survive.
-          cargo mutants --in-diff pr.diff --package ame-core
+          # Every other crate must stay at zero survivors (#303).
+          cargo mutants --in-diff pr.diff --package ame-core --package ame-ffmpeg
