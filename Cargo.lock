@@ -64,6 +64,9 @@ dependencies = [
 [[package]]
 name = "ame-jobs"
 version = "0.1.0"
+dependencies = [
+ "parking_lot",
+]
 
 [[package]]
 name = "android_system_properties"

@@ -10,5 +10,8 @@ description = "Job queue state machine for AmeCompression"
 keywords = ["queue", "compression", "ffmpeg"]
 categories = ["multimedia::video"]
 
+[dependencies]
+parking_lot = { workspace = true }
+
 [lints]
 workspace = true
