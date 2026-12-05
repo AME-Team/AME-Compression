@@ -1,7 +1,9 @@
 //! Construction of the `FFmpeg` argument vectors for video compression.
 //!
 //! Mirrors `backend/video.py` (`_prepare_video_command` and
-//! `_prepare_two_pass_commands`). The expected vectors in the tests were
+//! `_prepare_two_pass_commands`) with one deliberate addition: `-progress
+//! pipe:1`, which the Rust parser needs and the Python version does not pass.
+//! The expected vectors in the tests were
 //! produced by running the Python helpers and are pasted verbatim, so a change
 //! in the Python command shows up as a failing test the next time the vectors
 //! are regenerated; Phase 3 replaces that manual step with a generated
@@ -173,12 +175,12 @@ impl VideoCommand {
     pub fn two_pass(
         &self,
         source: (u32, u32),
-        video_kbps: u32,
+        video_kbps: BitrateKbps,
         pass_log: &Path,
     ) -> (Vec<OsString>, Vec<OsString>) {
         let mut pass1 = self.base_args(source);
         pass1.extend(
-            self.codec_args(Some(video_kbps))
+            self.codec_args(Some(video_kbps.value()))
                 .into_iter()
                 .map(OsString::from),
         );
@@ -191,7 +193,7 @@ impl VideoCommand {
 
         let mut pass2 = self.base_args(source);
         pass2.extend(
-            self.codec_args(Some(video_kbps))
+            self.codec_args(Some(video_kbps.value()))
                 .into_iter()
                 .map(OsString::from),
         );
@@ -214,6 +216,11 @@ impl VideoCommand {
             "-i".into(),
             self.input.as_os_str().to_owned(),
             "-y".into(),
+            // `ProgressParser` only emits an update on a `progress=` line, and
+            // the default status line is not one. Without this flag the UI
+            // would sit at 0% for the whole encode.
+            "-progress".into(),
+            "pipe:1".into(),
         ];
         let filters = self.filters(source);
         if !filters.is_empty() {
@@ -292,6 +299,8 @@ mod tests {
                 "-i",
                 r"C:\in\clip.mkv",
                 "-y",
+                "-progress",
+                "pipe:1",
                 "-c:v",
                 "libsvtav1",
                 "-crf",
@@ -338,6 +347,8 @@ mod tests {
                 "-i",
                 r"C:\in\clip.mov",
                 "-y",
+                "-progress",
+                "pipe:1",
                 "-vf",
                 "scale=960:720,fps=30",
                 "-c:v",
@@ -371,6 +382,8 @@ mod tests {
                 "-i",
                 "in.mp4",
                 "-y",
+                "-progress",
+                "pipe:1",
                 "-c:v",
                 "libsvtav1",
                 "-crf",
@@ -396,8 +409,11 @@ mod tests {
         let mut command =
             VideoCommand::new("ffmpeg.exe", r"C:\in\a.mp4", r"C:\out\a.mp4", audio(192));
         command.preset = 6;
-        let (pass1, pass2) =
-            command.two_pass((1920, 1080), 1_808, &PathBuf::from(r"C:\tmp\passlog"));
+        let (pass1, pass2) = command.two_pass(
+            (1920, 1080),
+            BitrateKbps::from_kbps(1_808),
+            &PathBuf::from(r"C:\tmp\passlog"),
+        );
         (render(&pass1), render(&pass2))
     }
 
@@ -412,6 +428,8 @@ mod tests {
                 "-i",
                 r"C:\in\a.mp4",
                 "-y",
+                "-progress",
+                "pipe:1",
                 "-c:v",
                 "libsvtav1",
                 "-b:v",
@@ -445,6 +463,8 @@ mod tests {
                 "-i",
                 r"C:\in\a.mp4",
                 "-y",
+                "-progress",
+                "pipe:1",
                 "-c:v",
                 "libsvtav1",
                 "-b:v",

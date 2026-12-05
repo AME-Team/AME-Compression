@@ -94,8 +94,7 @@ impl ProbeRunner {
         let _ = command.stdin(Stdio::null());
         let _ = command.stdout(Stdio::piped());
         let _ = command.stderr(Stdio::piped());
-        let mut child = hide_console(&mut command)
-            .spawn()
+        let mut child = crate::process::spawn(&mut command)
             .map_err(|error| FfmpegError::Spawn(format!("{}: {error}", self.executable)))?;
 
         let stdout = child
@@ -157,42 +156,6 @@ fn interpret(
         )));
     }
     parse_probe(&String::from_utf8_lossy(document))
-}
-
-/// Command handle whose console flag has been applied.
-///
-/// Wrapping it keeps the flag mandatory: a mutant that replaces the body of
-/// [`hide_console`] cannot produce one of these, so it is reported as unviable
-/// instead of surviving.
-struct Spawnable<'a>(&'a mut Command);
-
-impl Spawnable<'_> {
-    /// Starts the process.
-    fn spawn(self) -> std::io::Result<Child> {
-        self.0.spawn()
-    }
-}
-
-/// Keeps the console window hidden: the shell is a GUI process, and starting a
-/// console binary would otherwise flash a window on every probe.
-///
-/// The non-Windows arm exists only so this crate's unit tests run on the Linux
-/// development machine; the product ships for Windows x64.
-#[cfg(windows)]
-fn hide_console(command: &mut Command) -> Spawnable<'_> {
-    use std::os::windows::process::CommandExt;
-
-    /// `CREATE_NO_WINDOW` from the Windows process creation flags.
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-
-    let _ = command.creation_flags(CREATE_NO_WINDOW);
-    Spawnable(command)
-}
-
-/// No console to hide outside Windows (tests only).
-#[cfg(not(windows))]
-const fn hide_console(command: &mut Command) -> Spawnable<'_> {
-    Spawnable(command)
 }
 
 /// Waits for the child, killing it once the timeout expires.
