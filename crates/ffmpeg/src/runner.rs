@@ -614,12 +614,15 @@ mod tests {
 
     #[test]
     fn a_hung_child_is_killed_and_reaped() {
-        let started = std::time::Instant::now();
         let mut child = slow_command()
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
             .spawn()
             .expect("the helper process starts");
+        // Measured after the spawn: process start-up can take longer than the
+        // timeout under load, which made this assertion pass for a mutation
+        // that kills the child immediately (#314).
+        let started = std::time::Instant::now();
 
         let error = wait_with_timeout(&mut child, Duration::from_millis(120))
             .expect_err("the child must be killed");
