@@ -364,6 +364,71 @@ impl Drop for PassLog {
     }
 }
 
+/// Operator settings that shape the queue.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct JobSettings {
+    /// How many encodes may run at once.
+    pub max_concurrent: usize,
+    /// Deadline for one encode; `None` runs without a limit.
+    pub deadline: Option<Duration>,
+}
+
+impl Default for JobSettings {
+    /// Matches what the Flask tree does today: one encode at a time and no
+    /// timeout. The keys below are how an operator opts into more.
+    fn default() -> Self {
+        Self {
+            max_concurrent: 1,
+            deadline: None,
+        }
+    }
+}
+
+impl JobSettings {
+    /// Reads the keys this layer understands from the existing settings file.
+    ///
+    /// A missing file, unreadable file, malformed JSON or missing key all fall
+    /// back to the default: settings must never stop the window from opening.
+    #[must_use]
+    pub fn load(path: &std::path::Path) -> Self {
+        let defaults = Self::default();
+        let Ok(text) = std::fs::read_to_string(path) else {
+            return defaults;
+        };
+        let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else {
+            return defaults;
+        };
+        let max_concurrent = value
+            .get("max_concurrent")
+            .and_then(serde_json::Value::as_u64)
+            .and_then(|slots| usize::try_from(slots).ok())
+            .filter(|slots| *slots > 0)
+            .unwrap_or(defaults.max_concurrent);
+        // `0` means "no deadline", the same as leaving the key out.
+        let deadline = match value
+            .get("encode_timeout_hours")
+            .and_then(serde_json::Value::as_u64)
+        {
+            None => defaults.deadline,
+            Some(0) => None,
+            Some(hours) => hours.checked_mul(3_600).map(Duration::from_secs),
+        };
+        Self {
+            max_concurrent,
+            deadline,
+        }
+    }
+
+    /// Where the Flask tree keeps `settings.json` on this platform.
+    #[must_use]
+    pub fn default_path() -> Option<PathBuf> {
+        let base = std::env::var_os("APPDATA")
+            .map(PathBuf::from)
+            .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))?;
+        Some(base.join("AmeCompression").join("settings.json"))
+    }
+}
+
 /// Shared state for the worker threads.
 #[expect(
     missing_debug_implementations,
@@ -593,4 +658,67 @@ pub fn worker_error(state: State<'_, AppJobs>) -> Result<Option<String>, String>
 )]
 pub fn list_jobs(state: State<'_, AppJobs>) -> Result<Vec<JobView>, String> {
     Ok(state.snapshots())
+}
+
+#[cfg(test)]
+mod settings_tests {
+    use super::JobSettings;
+    use std::time::Duration;
+
+    /// Unique path per call: `cargo test` runs these in one process on several
+    /// threads, so a PID-only name lets one test read another's fixture.
+    fn unique_path() -> std::path::PathBuf {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let mut path = std::env::temp_dir();
+        path.push(format!(
+            "ame-settings-{}-{}.json",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        path
+    }
+
+    fn load(text: &str) -> JobSettings {
+        let path = unique_path();
+        std::fs::write(&path, text).expect("the fixture is written");
+        let settings = JobSettings::load(&path);
+        let _removed = std::fs::remove_file(&path);
+        settings
+    }
+
+    #[test]
+    fn a_missing_file_keeps_the_python_defaults() {
+        let mut path = unique_path();
+        path.set_file_name("ame-settings-missing.json");
+        let settings = JobSettings::load(&path);
+        assert_eq!(settings.max_concurrent, 1);
+        assert_eq!(settings.deadline, None);
+    }
+
+    #[test]
+    fn both_keys_are_read() {
+        let settings = load(r#"{"max_concurrent": 3, "encode_timeout_hours": 2}"#);
+        assert_eq!(settings.max_concurrent, 3);
+        assert_eq!(settings.deadline, Some(Duration::from_hours(2)));
+    }
+
+    #[test]
+    fn a_zero_timeout_means_no_deadline() {
+        let settings = load(r#"{"max_concurrent": 1, "encode_timeout_hours": 0}"#);
+        assert_eq!(settings.deadline, None);
+    }
+
+    #[test]
+    fn broken_json_falls_back_to_the_defaults() {
+        let settings = load("{ not json");
+        assert_eq!(settings.max_concurrent, 1);
+        assert_eq!(settings.deadline, None);
+    }
+
+    #[test]
+    fn a_zero_slot_count_is_ignored() {
+        let settings = load(r#"{"max_concurrent": 0}"#);
+        assert_eq!(settings.max_concurrent, 1);
+    }
 }

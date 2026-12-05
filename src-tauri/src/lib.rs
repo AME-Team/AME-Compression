@@ -6,18 +6,11 @@ pub mod jobs;
 pub mod probe;
 
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use tauri::{Manager, RunEvent};
 
 use backend::BackendState;
 use commands::AppPaths;
-
-/// Worker threads (= concurrent encodes) the queue may run at once.
-const WORKER_SLOTS: usize = 2;
-
-/// Deadline for one encode; a hung encoder is stopped instead of blocking a slot.
-const ENCODE_DEADLINE: Duration = Duration::from_hours(6);
 
 /// Directory the Python sidecar is started from.
 ///
@@ -58,13 +51,21 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             // Phase 2 wiring: the queue and its workers are ready, but the
             // window still posts jobs through Flask until Phase 3 switches it
             // over. The encoder path is a plain name until Phase 4 bundles it.
+            // Slots and deadline come from the same `settings.json` the Flask
+            // tree writes; a missing or malformed file falls back to the
+            // defaults instead of stopping the window.
+            let settings = jobs::JobSettings::default_path()
+                .map_or_else(jobs::JobSettings::default, |path| {
+                    jobs::JobSettings::load(&path)
+                });
+            let slots = settings.max_concurrent;
             let jobs = jobs::AppJobs::new(
                 PathBuf::from("ffmpeg"),
                 app.handle().clone(),
-                WORKER_SLOTS,
-                Some(ENCODE_DEADLINE),
+                slots,
+                settings.deadline,
             );
-            jobs.start_workers(WORKER_SLOTS);
+            jobs.start_workers(slots);
             if !app.manage(jobs) {
                 return Err(std::io::Error::other("AppJobs was already managed").into());
             }
