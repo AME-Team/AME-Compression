@@ -21,7 +21,7 @@ pub mod runner;
 pub mod tail;
 
 pub use cancel::CancelToken;
-pub use command::{AudioOptions, VideoCommand};
+pub use command::{AudioOptions, VideoCommand, build_audio_filter};
 pub use encode::{EncodeExit, EncodeOutcome, run as run_encode};
 pub use error::FfmpegError;
 pub use probe::{AudioStream, MediaProbe, VideoStream, parse_probe};
