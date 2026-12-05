@@ -7,7 +7,7 @@ AmeCompressionへの貢献に関心を持っていただき、ありがとうご
 ### 前提条件
 
 - Rust 1.100.1（`rust-toolchain.toml` で固定。`rustup` があれば初回ビルド時に自動導入されます）
-- Python 3.10以降（移行完了までの保守用）
+- Python 3.12以降（移行完了までの保守用）
 - [uv](https://docs.astral.sh/uv/) パッケージマネージャー
 - FFmpeg（圧縮機能のテスト用）
 - Git

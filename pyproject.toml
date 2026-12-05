@@ -8,7 +8,7 @@ version = "1.0.6"
 description = "Video/Audio compression tool using FFmpeg with SVT-AV1 codec (video) and MP3 codec (audio)"
 readme = "README.md"
 license = "MIT"
-requires-python = ">=3.10"
+requires-python = ">=3.12"
 authors = [
     { name = "tarminjapan" },
 ]
@@ -18,8 +18,6 @@ classifiers = [
     "Intended Audience :: End Users/Desktop",
     "License :: OSI Approved :: MIT License",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.10",
-    "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Topic :: Multimedia :: Video",
@@ -48,7 +46,7 @@ dev = [
 # Ruff - Linter & Formatter (replaces black, isort, flake8, etc.)
 # =============================================================================
 [tool.ruff]
-target-version = "py310"
+target-version = "py312"
 line-length = 100
 src = ["backend", "tests"]
 
@@ -121,7 +119,7 @@ docstring-code-line-length = "dynamic"
 [tool.pyright]
 # Use the same checker in VS Code and pre-commit, with local stubs for third-party typing gaps.
 typeCheckingMode = "strict"
-pythonVersion = "3.10"
+pythonVersion = "3.12"
 pythonPlatform = "All"
 stubPath = "typings"
 venvPath = "."
@@ -164,7 +162,7 @@ reportMissingModuleSource = "warning"
 # =============================================================================
 [tool.mypy]
 strict = true
-python_version = "3.10"
+python_version = "3.12"
 warn_return_any = true
 warn_unused_configs = true
 disallow_untyped_defs = true
