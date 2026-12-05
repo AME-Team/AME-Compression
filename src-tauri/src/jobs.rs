@@ -212,11 +212,10 @@ impl AppJobs {
 
     /// Accepts a job and returns its numeric id.
     pub fn enqueue(&self, request: VideoJobRequest) -> u64 {
-        let label = request
-            .input
-            .file_name()
-            .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or_else(|| "video".to_owned());
+        let label = request.input.file_name().map_or_else(
+            || "video".to_owned(),
+            |name| name.to_string_lossy().into_owned(),
+        );
         let id = self.queue.enqueue_with(label, Arc::new(request)).value();
         // A parked worker waits `IDLE_POLL` before looking again; waking it
         // here keeps a short job from idling for that long.
@@ -244,8 +243,11 @@ impl AppJobs {
                 progress: job.progress,
                 cancel_requested: job.cancel_requested,
                 message: match &job.state {
+                    ame_jobs::JobState::Queued
+                    | ame_jobs::JobState::Running
+                    | ame_jobs::JobState::Completed
+                    | ame_jobs::JobState::Cancelled => None,
                     ame_jobs::JobState::Failed(reason) => Some(reason.clone()),
-                    _ => None,
                 },
             })
             .collect()
@@ -310,24 +312,52 @@ fn describe(id: ame_jobs::JobId, outcome: &JobOutcome) -> JobFinished {
 ///
 /// Returns a user-facing message when the request cannot be queued.
 #[tauri::command]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Tauri injects commands by value"
+)]
 pub fn enqueue_video(state: State<'_, AppJobs>, request: VideoJobRequest) -> Result<u64, String> {
     Ok(state.enqueue(request))
 }
 
 /// Cancels a queued or running job.
+///
+/// # Errors
+///
+/// Returns a user-facing message when the state cannot be read.
 #[tauri::command]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Tauri injects commands by value"
+)]
 pub fn cancel_job(state: State<'_, AppJobs>, id: u64) -> Result<bool, String> {
     Ok(state.cancel(id))
 }
 
 /// Returns why the workers could not be started, if they could not.
+///
+/// # Errors
+///
+/// Returns a user-facing message when the state cannot be read.
 #[tauri::command]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Tauri injects commands by value"
+)]
 pub fn worker_error(state: State<'_, AppJobs>) -> Result<Option<String>, String> {
     Ok(state.startup_error.lock().clone())
 }
 
 /// Lists the jobs the queue still remembers.
+///
+/// # Errors
+///
+/// Returns a user-facing message when the state cannot be read.
 #[tauri::command]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Tauri injects commands by value"
+)]
 pub fn list_jobs(state: State<'_, AppJobs>) -> Result<Vec<JobView>, String> {
     Ok(state.snapshots())
 }

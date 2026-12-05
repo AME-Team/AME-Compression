@@ -16,7 +16,7 @@ use commands::AppPaths;
 const WORKER_SLOTS: usize = 2;
 
 /// Deadline for one encode; a hung encoder is stopped instead of blocking a slot.
-const ENCODE_DEADLINE: Duration = Duration::from_secs(6 * 60 * 60);
+const ENCODE_DEADLINE: Duration = Duration::from_hours(6);
 
 /// Directory the Python sidecar is started from.
 ///
