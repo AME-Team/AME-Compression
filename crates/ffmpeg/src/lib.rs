@@ -24,7 +24,7 @@ pub use cancel::CancelToken;
 pub use command::{AudioOptions, VideoCommand, VolumeGain, build_audio_filter, parse_volume_gain};
 pub use encode::{EncodeExit, EncodeOutcome, run as run_encode};
 pub use error::FfmpegError;
-pub use probe::{AudioStream, MediaProbe, VideoStream, parse_probe};
+pub use probe::{AudioStream, MediaProbe, VideoStream, bit_depth, parse_probe};
 pub use progress::{ProgressParser, ProgressUpdate};
 pub use runner::{ProbeRunner, read_lines};
 pub use tail::LogTail;

@@ -4,22 +4,35 @@
 //! this module is the Rust replacement so Phase 3 can stop asking the sidecar
 //! for the width, height and duration it needs before enqueueing a job.
 
+use std::time::Duration;
+
 use ame_ffmpeg::ProbeRunner;
+use ame_ffmpeg::probe::bit_depth;
 use serde::Serialize;
 
 /// The parts of a probe the window uses.
 #[derive(Debug, Clone, Serialize)]
 pub struct ProbeView {
-    /// Container duration in milliseconds, when it could be read.
-    pub duration_ms: Option<u64>,
+    /// `video` or `audio`, matching the window's `MediaInfo.type`.
+    pub r#type: String,
+    /// Container duration **in seconds**, as the window expects.
+    pub duration: f64,
     /// Width of the first video stream.
     pub width: Option<u32>,
     /// Height of the first video stream.
     pub height: Option<u32>,
-    /// Codec of the first video stream, e.g. `h264`.
-    pub video_codec: Option<String>,
-    /// Codec of the first audio stream, e.g. `aac`.
-    pub audio_codec: Option<String>,
+    /// Average frame rate of the first video stream.
+    pub fps: Option<f64>,
+    /// Overall bitrate in bits per second.
+    pub bit_rate: Option<u64>,
+    /// Colour depth derived from the pixel format.
+    pub bit_depth: Option<u8>,
+    /// Pixel format of the first video stream.
+    pub pix_fmt: Option<String>,
+    /// Codec name of the video stream, or of the audio stream when there is none.
+    pub codec_name: Option<String>,
+    /// Size of the file in bytes.
+    pub size_bytes: Option<u64>,
 }
 
 /// Probes a file with `ffprobe` and returns what the window needs.
@@ -39,11 +52,23 @@ pub fn probe_media(path: String) -> Result<ProbeView, String> {
         .probe(&path)
         .map_err(|error| format!("動画の情報を読み取れませんでした（{error}）。"))?;
     let video = probe.video.as_ref();
+    let audio = probe.audio.as_ref();
     Ok(ProbeView {
-        duration_ms: probe.duration_ms,
+        r#type: if video.is_some() { "video" } else { "audio" }.to_owned(),
+        // The window works in seconds; handing it milliseconds would make the
+        // target-size bitrate a thousand times too small.
+        duration: probe
+            .duration_ms
+            .map_or(0.0, |millis| Duration::from_millis(millis).as_secs_f64()),
         width: video.map(|stream| stream.width),
         height: video.map(|stream| stream.height),
-        video_codec: video.map(|stream| stream.codec.clone()),
-        audio_codec: probe.audio.as_ref().map(|stream| stream.codec.clone()),
+        fps: video.and_then(|stream| stream.frame_rate),
+        bit_rate: probe.bit_rate,
+        bit_depth: video.and_then(|stream| stream.pixel_format.as_deref().map(bit_depth)),
+        pix_fmt: video.and_then(|stream| stream.pixel_format.clone()),
+        codec_name: video
+            .map(|stream| stream.codec.clone())
+            .or_else(|| audio.map(|stream| stream.codec.clone())),
+        size_bytes: probe.size_bytes,
     })
 }
