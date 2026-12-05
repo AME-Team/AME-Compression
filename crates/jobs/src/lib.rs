@@ -231,6 +231,9 @@ impl Queue {
             && entry.snapshot.state.is_active()
         {
             entry.snapshot.state = state;
+            // A finished job is no longer winding down, even if the user had
+            // asked to stop it and the encoder completed first.
+            entry.snapshot.cancel_requested = false;
             true
         } else {
             false
@@ -333,6 +336,7 @@ impl Queue {
             } else {
                 JobState::Failed(WORKER_STOPPED.to_owned())
             };
+            entry.snapshot.cancel_requested = false;
             true
         } else {
             false
@@ -613,6 +617,23 @@ mod tests {
             queue.claim().map(|claimed| claimed.id()),
             Some(second),
             "the abandoned slot must be reusable"
+        );
+    }
+
+    #[test]
+    fn finishing_a_cancelled_job_clears_the_cancel_flag() {
+        let queue = Queue::new(1, 8);
+        let id = queue.enqueue("a.mp4");
+        let lease = queue.claim().expect("the only slot is free");
+
+        assert!(queue.cancel(id));
+        assert!(lease.complete(JobOutcome::Completed));
+
+        let job = queue.snapshot(id).expect("the job is still in the history");
+        assert_eq!(job.state, JobState::Completed, "the encoder finished first");
+        assert!(
+            !job.cancel_requested,
+            "the row must stop showing a pending cancel"
         );
     }
 
