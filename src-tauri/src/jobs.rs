@@ -137,11 +137,9 @@ impl FfmpegEncoder {
     fn bitrate_plan(
         request: &VideoJobRequest,
     ) -> Result<Option<ame_core::target::TargetBitratePlan>, String> {
-        let size_mode = request.compression_mode.as_deref() == Some(COMPRESSION_MODE_TARGET_SIZE);
-        if !size_mode
-            && request.target_size_bytes.is_none()
-            && request.target_size_percent.is_none()
-        {
+        // Python switches on the mode alone; a stray target size with
+        // `"crf"` must not silently change the path.
+        if request.compression_mode.as_deref() != Some(COMPRESSION_MODE_TARGET_SIZE) {
             return Ok(None);
         }
         let input_size = std::fs::metadata(&request.input)
@@ -171,13 +169,26 @@ impl FfmpegEncoder {
             return;
         };
         let output_bytes = metadata.len();
-        drop(self.results.lock().insert(
+        let _previous = self.results.lock().insert(
             id,
             JobResult {
                 output_bytes,
                 target_size_achieved: target.map(|limit| output_bytes <= limit),
             },
-        ));
+        );
+        self.prune_results();
+    }
+
+    /// Keeps the result map bounded, mirroring the queue's history limit.
+    fn prune_results(&self) {
+        const KEEP: usize = 32;
+        let mut results = self.results.lock();
+        while results.len() > KEEP {
+            let Some(oldest) = results.keys().min().copied() else {
+                break;
+            };
+            let _removed = results.remove(&oldest);
+        }
     }
 }
 
@@ -263,9 +274,12 @@ impl Encode for FfmpegEncoder {
         };
 
         let outcome = if let Some(budget) = plan {
-            let pass_log = request.output.with_extension("passlog");
-            let (pass1, pass2) =
-                command.two_pass(source, BitrateKbps::from_kbps(budget.video_kbps), &pass_log);
+            let pass_log = PassLog::new(&request.output);
+            let (pass1, pass2) = command.two_pass(
+                source,
+                BitrateKbps::from_kbps(budget.video_kbps),
+                pass_log.path(),
+            );
             let first = match run(&pass1, 0.0, 0.5) {
                 Ok(outcome) => outcome,
                 Err(message) => return JobOutcome::Failed(message),
@@ -284,7 +298,6 @@ impl Encode for FfmpegEncoder {
                 Ok(outcome) => outcome,
                 Err(message) => return JobOutcome::Failed(message),
             };
-            remove_pass_log(&pass_log);
             second
         } else {
             let args = command.single_pass(source);
@@ -308,15 +321,47 @@ impl Encode for FfmpegEncoder {
     }
 }
 
-/// Deletes the statistics files a two-pass encode leaves behind.
-fn remove_pass_log(pass_log: &std::path::Path) {
-    for suffix in ["-0.log", "-0.log.mbtree"] {
-        let mut path = pass_log.as_os_str().to_owned();
-        path.push(suffix);
-        drop(std::fs::remove_file(PathBuf::from(path)));
+/// Statistics file prefix for one two-pass encode.
+///
+/// Lives in the temporary directory and deletes itself, so a failed or
+/// cancelled pass leaves nothing behind in the user's output folder.
+struct PassLog {
+    /// Path used as the `-passlogfile` argument.
+    path: PathBuf,
+}
+
+impl PassLog {
+    /// Reserves a unique prefix under the system temporary directory.
+    fn new(output: &std::path::Path) -> Self {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let stem = output.file_stem().map_or_else(
+            || "encode".to_owned(),
+            |stem| stem.to_string_lossy().into_owned(),
+        );
+        let unique = NEXT.fetch_add(1, Ordering::Relaxed);
+        let mut path = std::env::temp_dir();
+        path.push(format!("{stem}-{}-{unique}", std::process::id()));
+        Self { path }
+    }
+
+    /// The prefix to hand to `FFmpeg`.
+    fn path(&self) -> &std::path::Path {
+        &self.path
     }
 }
 
+impl Drop for PassLog {
+    fn drop(&mut self) {
+        for suffix in ["-0.log", "-0.log.mbtree"] {
+            let mut path = self.path.as_os_str().to_owned();
+            path.push(suffix);
+            drop(std::fs::remove_file(PathBuf::from(path)));
+        }
+    }
+}
+
+/// Shared state for the worker threads.
 #[expect(
     missing_debug_implementations,
     reason = "the state is owned by Tauri and never printed"
