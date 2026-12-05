@@ -29,6 +29,12 @@ const POLL_INTERVAL: Duration = Duration::from_millis(50);
 /// How many non-progress lines are kept for the failure report.
 const LOG_LINES: usize = 64;
 
+/// Longest line kept from either pipe.
+///
+/// `FFmpeg` writes its `\r`-updated statistics can grow without a newline; only the
+/// beginning of such a line carries the counters the parser needs.
+const MAX_LINE_BYTES: usize = 4_096;
+
 /// How the encode finished.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EncodeExit {
@@ -50,7 +56,9 @@ pub struct EncodeOutcome {
 /// Runs one encode, forwarding every progress update to `on_progress`.
 ///
 /// The caller builds the command, so this function owns only the loop: pipes,
-/// cancellation, reaping and the log tail.
+/// cancellation, reaping and the log tail. There is deliberately no timeout: an
+/// encode of a feature-length film is legitimate, so the job queue owns the
+/// deadline instead.
 ///
 /// # Errors
 ///
@@ -190,7 +198,7 @@ fn pump_lines<R: Read>(mut reader: R, sink: &std::sync::mpsc::Sender<String>) {
                         if sink.send(line.trim_end_matches('\r').to_owned()).is_err() {
                             return;
                         }
-                    } else {
+                    } else if buffer.len() < MAX_LINE_BYTES {
                         buffer.push(*byte);
                     }
                 }
@@ -389,6 +397,20 @@ mod tests {
         let lines: Vec<String> = receiver.into_iter().collect();
 
         assert_eq!(lines, vec!["no trailing newline".to_owned()]);
+    }
+
+    #[test]
+    fn an_overlong_line_is_cut_at_the_limit() {
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let mut long = vec![b'a'; super::MAX_LINE_BYTES + 100];
+        long.push(b'\n');
+        super::pump_lines(std::io::Cursor::new(long), &sender);
+        drop(sender);
+
+        let lines: Vec<String> = receiver.into_iter().collect();
+
+        assert_eq!(lines.len(), 1);
+        assert_eq!(lines.first().map(String::len), Some(super::MAX_LINE_BYTES));
     }
 
     #[test]

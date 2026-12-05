@@ -1,7 +1,9 @@
 //! Construction of the `FFmpeg` argument vectors for video compression.
 //!
 //! Mirrors `backend/video.py` (`_prepare_video_command` and
-//! `_prepare_two_pass_commands`). The expected vectors in the tests were
+//! `_prepare_two_pass_commands`) with one deliberate addition: `-progress
+//! pipe:1`, which the Rust parser needs and the Python version does not pass.
+//! The expected vectors in the tests were
 //! produced by running the Python helpers and are pasted verbatim, so a change
 //! in the Python command shows up as a failing test the next time the vectors
 //! are regenerated; Phase 3 replaces that manual step with a generated
@@ -214,6 +216,11 @@ impl VideoCommand {
             "-i".into(),
             self.input.as_os_str().to_owned(),
             "-y".into(),
+            // `ProgressParser` only emits an update on a `progress=` line, and
+            // the default status line is not one. Without this flag the UI
+            // would sit at 0% for the whole encode.
+            "-progress".into(),
+            "pipe:1".into(),
         ];
         let filters = self.filters(source);
         if !filters.is_empty() {
@@ -292,6 +299,8 @@ mod tests {
                 "-i",
                 r"C:\in\clip.mkv",
                 "-y",
+                "-progress",
+                "pipe:1",
                 "-c:v",
                 "libsvtav1",
                 "-crf",
@@ -338,6 +347,8 @@ mod tests {
                 "-i",
                 r"C:\in\clip.mov",
                 "-y",
+                "-progress",
+                "pipe:1",
                 "-vf",
                 "scale=960:720,fps=30",
                 "-c:v",
@@ -371,6 +382,8 @@ mod tests {
                 "-i",
                 "in.mp4",
                 "-y",
+                "-progress",
+                "pipe:1",
                 "-c:v",
                 "libsvtav1",
                 "-crf",
@@ -415,6 +428,8 @@ mod tests {
                 "-i",
                 r"C:\in\a.mp4",
                 "-y",
+                "-progress",
+                "pipe:1",
                 "-c:v",
                 "libsvtav1",
                 "-b:v",
@@ -448,6 +463,8 @@ mod tests {
                 "-i",
                 r"C:\in\a.mp4",
                 "-y",
+                "-progress",
+                "pipe:1",
                 "-c:v",
                 "libsvtav1",
                 "-b:v",
