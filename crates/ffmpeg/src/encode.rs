@@ -401,43 +401,72 @@ mod tests {
         assert_eq!(lines, vec!["no trailing newline".to_owned()]);
     }
 
-    /// A shell that writes `marker` after a couple of seconds, on either
-    /// platform: the test drops the guard well before that.
-    #[cfg(windows)]
+    /// A helper that writes `marker` after two seconds.
+    ///
+    /// PowerShell is used on Windows rather than `cmd` because `ping -n 3 … &
+    /// copy NUL "<path>"` silently fails to create the file under GitHub
+    /// Actions, which made the guard test pass without proving anything.
     #[expect(
         clippy::disallowed_methods,
         reason = "the Drop safety net needs a helper process, not ffmpeg"
     )]
+    #[expect(unused_mut, reason = "each platform block narrows the outer binding")]
     fn writer(marker: &std::path::Path) -> Command {
-        let mut command = Command::new("cmd");
-        let _ = command.args([
-            "/C",
-            &format!(
-                "ping -n 3 127.0.0.1 >NUL & copy NUL \"{}\"",
-                marker.display()
-            ),
-        ]);
+        #[cfg(windows)]
+        let mut command = {
+            let mut command = Command::new("powershell");
+            let _ = command.args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                &format!(
+                    "Start-Sleep -Seconds 2; New-Item -ItemType File -Force -Path '{}' | Out-Null",
+                    marker.display()
+                ),
+            ]);
+            command
+        };
+        #[cfg(not(windows))]
+        let mut command = {
+            let mut command = Command::new("sh");
+            let _ = command.args(["-c", &format!("sleep 2; : > '{}'", marker.display())]);
+            command
+        };
         command
     }
 
-    /// A shell that writes `marker` after a couple of seconds, on either
-    /// platform: the test drops the guard well before that.
-    #[cfg(not(windows))]
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "the Drop safety net needs a helper process, not ffmpeg"
-    )]
-    fn writer(marker: &std::path::Path) -> Command {
-        let mut command = Command::new("sh");
-        let _ = command.args(["-c", &format!("sleep 2; : > '{}'", marker.display())]);
-        command
+    /// Creates a fresh directory for one marker test.
+    ///
+    /// The name carries the wall clock, and any leftover directory is removed
+    /// first: a stale `marker.txt` from an interrupted run would make the
+    /// positive control pass without the helper writing anything.
+    fn marker_directory(prefix: &str) -> (std::path::PathBuf, std::path::PathBuf) {
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |elapsed| elapsed.as_nanos());
+        let directory =
+            std::env::temp_dir().join(format!("{prefix}-{}-{stamp}", std::process::id()));
+        let _removed = std::fs::remove_dir_all(&directory);
+        std::fs::create_dir_all(&directory).expect("the temp directory is writable");
+        let marker = directory.join("marker.txt");
+        (directory, marker)
+    }
+
+    #[test]
+    fn the_marker_writer_really_writes() {
+        let (directory, marker) = marker_directory("ame-writer");
+
+        let mut command = writer(&marker);
+        let mut child = crate::process::spawn(&mut command).expect("the helper starts");
+        let _status = child.wait().expect("the helper finishes");
+
+        assert!(marker.exists(), "the helper must create the marker");
+        let _removed = std::fs::remove_dir_all(&directory);
     }
 
     #[test]
     fn dropping_the_guard_kills_the_child_before_it_writes() {
-        let directory = std::env::temp_dir().join(format!("ame-guard-{}", std::process::id()));
-        std::fs::create_dir_all(&directory).expect("the temp directory is writable");
-        let marker = directory.join("marker.txt");
+        let (directory, marker) = marker_directory("ame-guard");
 
         let mut command = writer(&marker);
         let child = crate::process::spawn(&mut command).expect("the helper starts");
