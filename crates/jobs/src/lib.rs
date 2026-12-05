@@ -31,6 +31,12 @@ impl JobId {
     pub const fn value(self) -> u64 {
         self.0
     }
+
+    /// Rebuilds an id from the number a command received.
+    #[must_use]
+    pub const fn from_value(value: u64) -> Self {
+        Self(value)
+    }
 }
 
 /// Where a job stands.
@@ -540,6 +546,7 @@ mod tests {
 
         assert_eq!(first.value(), 0);
         assert_eq!(second.value(), 1);
+        assert_eq!(JobId::from_value(1), second);
     }
 
     #[test]

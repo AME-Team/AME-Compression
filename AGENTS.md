@@ -74,7 +74,7 @@ AmeCompression/
 `Electron + Flask` から `Tauri 2 + Rust`（Windows x64専用）への移行中です。現在のフェーズと、移行中に守るルールは次のとおりです。
 
 - **Phase 1（進行中）:** Cargo workspaceと #290の品質ゲート、`AGENTS.md` の更新、`src-tauri/` の追加、Electronの削除。Pythonバックエンドはsidecarとして起動してよい。
-- **Phase 2:** `crates/ffmpeg`（sidecar解決、FFprobe JSON、`-progress pipe:1`、キャンセル、末尾ログ）と `src-tauri` のジョブキュー・設定・進捗イベント。フロントエンドを `invoke` / イベントへ切り替える。
+- **Phase 2:** `crates/ffmpeg`（sidecar解決、FFprobe JSON、`-progress pipe:1`、キャンセル、末尾ログ）と `src-tauri` のジョブキュー・設定・進捗イベント。フロントエンドを `invoke` / イベントへ切り替える。Rust側のジョブ実行（`enqueue_video` / `cancel_job` / `list_jobs`）は実装済みだが、**フロントはPhase 3までFlask経路のまま**（二重実行を避けるため）。
 - **Phase 3:** `size_target` / `ffmpeg` / `analyzer` / `volume` / `video` / `audio` を `crates/core` / `crates/ffmpeg` へ移植し、pytestのケースをRustのテストへ移す。FFmpegコマンドはPython版とのスナップショットテストで一致を確認する。
 - **Phase 4:** Pythonバックエンド・PyInstaller・Electronを削除し、CIをRust + フロントエンド構成へ切り替える。#288の最小FFmpegを同梱したNSIS / MSIインストーラーを作る。
 

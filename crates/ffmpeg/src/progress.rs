@@ -22,6 +22,24 @@ pub struct ProgressUpdate {
 }
 
 impl ProgressUpdate {
+    /// Completion fraction against a media duration, for the progress bar.
+    ///
+    /// Returns `None` when the duration is unknown (a broken or still-growing
+    /// container) or the block carried no timestamp, so the caller never
+    /// divides by zero or reports a fraction it cannot justify. A timestamp
+    /// beyond the duration is clamped to `1.0` instead of overshooting.
+    #[must_use]
+    pub fn fraction_of(&self, duration_us: u64) -> Option<f64> {
+        use num_traits::ToPrimitive;
+
+        if duration_us == 0 {
+            return None;
+        }
+        let elapsed = self.out_time_us?.to_f64()?;
+        let total = duration_us.to_f64()?;
+        Some((elapsed / total).clamp(0.0, 1.0))
+    }
+
     /// Output timestamp in whole milliseconds, for the progress panel.
     #[must_use]
     pub fn out_time_ms(&self) -> Option<u64> {
@@ -269,5 +287,41 @@ mod tests {
         let mut parser = ProgressParser::new();
 
         assert_eq!(parser.push_line("frame").expect("ignored"), None);
+    }
+
+    #[test]
+    fn a_fraction_needs_a_known_duration_and_a_timestamp() {
+        let update = ProgressUpdate {
+            frame: Some(3),
+            out_time_us: Some(500_000),
+            finished: false,
+        };
+
+        assert_eq!(update.fraction_of(1_000_000), Some(0.5));
+        assert_eq!(
+            update.fraction_of(0),
+            None,
+            "an unknown duration has no fraction"
+        );
+        assert_eq!(
+            ProgressUpdate {
+                frame: None,
+                out_time_us: None,
+                finished: false,
+            }
+            .fraction_of(1_000_000),
+            None
+        );
+    }
+
+    #[test]
+    fn a_timestamp_past_the_duration_is_clamped() {
+        let update = ProgressUpdate {
+            frame: None,
+            out_time_us: Some(3_000_000),
+            finished: true,
+        };
+
+        assert_eq!(update.fraction_of(1_000_000), Some(1.0));
     }
 }
