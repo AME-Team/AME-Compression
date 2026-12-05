@@ -14,7 +14,8 @@ use std::time::Duration;
 use ame_core::bitrate::BitrateKbps;
 use ame_ffmpeg::encode::command_from_args;
 use ame_ffmpeg::{AudioOptions, CancelToken, EncodeExit, ProgressUpdate, VideoCommand, run_encode};
-use ame_jobs::{Encode, Job, JobOutcome, ProgressSink, Queue, run_next};
+use ame_jobs::runner::{Encode, Job, ProgressSink, run_next};
+use ame_jobs::{JobOutcome, Queue};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, State};
 
@@ -130,6 +131,9 @@ impl Encode for FfmpegEncoder {
             // A container with no duration has no denominator: report nothing
             // rather than a fraction the UI cannot justify.
             if let Some(fraction) = duration_us.and_then(|total| update.fraction_of(total)) {
+                // The queue records the value the job list renders; the event
+                // carries the same value to the window.
+                progress(fraction);
                 let _sent = app.emit("job-progress", JobProgress { id, fraction });
             }
         };
@@ -138,7 +142,10 @@ impl Encode for FfmpegEncoder {
             Ok(outcome) => match outcome.exit {
                 EncodeExit::Finished(Some(0)) => JobOutcome::Completed,
                 EncodeExit::Cancelled => JobOutcome::Cancelled,
-                EncodeExit::Finished(_code) => JobOutcome::Failed(outcome.log.joined()),
+                EncodeExit::Finished(_code) => JobOutcome::Failed(format!(
+                    "エンコードに失敗しました（{}）。",
+                    last_meaningful_line(&outcome.log)
+                )),
             },
             Err(error) => JobOutcome::Failed(error.to_string()),
         }
