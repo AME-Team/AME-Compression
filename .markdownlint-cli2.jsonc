@@ -132,6 +132,7 @@
     "!.pytest_cache/**",
     "!.pyright/**",
     "!assets/**",
+    "!target/**",
     "!.antigravitycli/**",
     "!CHANGELOG.md",
     "!frontend/yarn.lock",

@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/core", "crates/ffmpeg", "src-tauri"]
+members = ["crates/core", "crates/ffmpeg", "crates/jobs", "src-tauri"]
 resolver = "3"
 
 [workspace.package]

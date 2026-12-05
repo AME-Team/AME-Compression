@@ -49,7 +49,8 @@ AmeCompression/
 │   │       ├── bitrate.rs     #   ビットレート文字列の解析
 │   │       ├── resolution.rs  #   アスペクト比を保つ解像度スケーリング
 │   │       └── target.rs      #   目標サイズ → 2 パスビットレート予算
-│   └── ffmpeg/                # Phase 2 で追加（ffprobe / -progress / キャンセル）
+│   ├── ffmpeg/                # Phase 2 で追加（ffprobe / progress / cancel / encode）
+│   └── jobs/                  # ジョブキューの状態機械（同時実行数・状態遷移・履歴）
 ├── src-tauri/                 # Tauri 2 シェル（#[tauri::command]、Python sidecar、設定）
 │   └── binaries/              #   最小構成 FFmpeg（sidecar, Phase 4）
 ├── frontend/                  # React + TypeScript + Vite + Tailwind（UI は維持）
