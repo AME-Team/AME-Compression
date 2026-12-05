@@ -65,6 +65,7 @@ dependencies = [
 name = "ame-jobs"
 version = "0.1.0"
 dependencies = [
+ "ame-ffmpeg",
  "parking_lot",
 ]
 

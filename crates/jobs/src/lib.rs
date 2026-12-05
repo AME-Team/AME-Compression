@@ -12,8 +12,13 @@
 //! the slot and records a failure, so a worker that panics or returns early
 //! cannot wedge the queue.
 
-use std::collections::VecDeque;
+pub mod runner;
 
+use std::any::Any;
+use std::collections::VecDeque;
+use std::sync::Arc;
+
+use ame_ffmpeg::CancelToken;
 use parking_lot::{Mutex, MutexGuard};
 
 /// Identifier of one queued job, unique for the lifetime of the process.
@@ -123,6 +128,10 @@ struct Inner {
 struct JobEntry {
     /// What the UI shows.
     snapshot: JobSnapshot,
+    /// What the worker needs to run the job, opaque to the queue.
+    payload: Arc<dyn Any + Send + Sync>,
+    /// The token this job's worker polls for a user cancel.
+    cancel: CancelToken,
 }
 
 impl Queue {
@@ -150,6 +159,18 @@ impl Queue {
     /// Ids are allocated in order and never reused; after `u64::MAX` jobs the
     /// counter saturates, which no realistic session can reach.
     pub fn enqueue(&self, label: impl Into<String>) -> JobId {
+        self.enqueue_with(label, Arc::new(()))
+    }
+
+    /// Accepts a job with the payload its worker needs.
+    ///
+    /// The queue never looks inside the payload, so the shell can pass its own
+    /// request type without this crate depending on it.
+    pub fn enqueue_with(
+        &self,
+        label: impl Into<String>,
+        payload: Arc<dyn Any + Send + Sync>,
+    ) -> JobId {
         // `Into` is caller code: convert before taking the lock, so a panic in
         // it cannot leave the counters advanced without an entry.
         let text = label.into();
@@ -165,6 +186,8 @@ impl Queue {
                 progress: None,
                 cancel_requested: false,
             },
+            payload,
+            cancel: CancelToken::new(),
         });
         id
     }
@@ -176,24 +199,32 @@ impl Queue {
     /// owns the slot: dropping it without reporting an outcome records
     /// [`WORKER_STOPPED`], so a panicking worker cannot stall the queue.
     pub fn claim(&self) -> Option<Lease<'_>> {
-        self.pick_next().map(|id| Lease {
+        self.pick_next().map(|picked| Lease {
             queue: self,
-            id,
+            id: picked.id,
+            label: picked.label,
+            payload: picked.payload,
+            cancel: picked.cancel,
             released: false,
         })
     }
 
-    /// Marks the next queued job as running and returns its id.
-    fn pick_next(&self) -> Option<JobId> {
+    /// Marks the next queued job as running and returns what its lease needs.
+    fn pick_next(&self) -> Option<LeaseData> {
         let mut inner = self.lock();
-        let mut next = None;
+        let mut next: Option<LeaseData> = None;
         if inner.running() < inner.max_concurrent {
             while let Some(id) = inner.waiting.pop_front() {
                 if let Some(entry) = inner.entry_mut(id)
                     && entry.snapshot.state == JobState::Queued
                 {
                     entry.snapshot.state = JobState::Running;
-                    next = Some(id);
+                    next = Some(LeaseData {
+                        id,
+                        label: entry.snapshot.label.clone(),
+                        payload: Arc::clone(&entry.payload),
+                        cancel: entry.cancel.clone(),
+                    });
                     break;
                 }
             }
@@ -260,12 +291,14 @@ impl Queue {
                 JobState::Queued => {
                     entry.snapshot.state = JobState::Cancelled;
                     entry.snapshot.progress = None;
+                    entry.cancel.cancel();
                     cancelled = true;
                     leaves_line = true;
                 }
                 JobState::Running => {
                     if !entry.snapshot.cancel_requested {
                         entry.snapshot.cancel_requested = true;
+                        entry.cancel.cancel();
                         cancelled = true;
                     }
                 }
@@ -360,6 +393,19 @@ impl Queue {
     }
 }
 
+/// What `claim` needs to build a lease once the lock is released.
+#[derive(Debug)]
+struct LeaseData {
+    /// The job id.
+    id: JobId,
+    /// The UI label.
+    label: String,
+    /// The worker payload.
+    payload: Arc<dyn Any + Send + Sync>,
+    /// The job's cancel token.
+    cancel: CancelToken,
+}
+
 /// Permission to run one job; the slot is released when the lease drops.
 ///
 /// A worker either reports the outcome with [`Lease::complete`] or simply drops
@@ -371,6 +417,12 @@ pub struct Lease<'a> {
     queue: &'a Queue,
     /// The job this lease covers.
     id: JobId,
+    /// The label the UI shows for this job.
+    label: String,
+    /// What the worker needs to run the job.
+    payload: Arc<dyn Any + Send + Sync>,
+    /// The token this job's worker polls for a user cancel.
+    cancel: CancelToken,
     /// Whether the outcome was already recorded.
     released: bool,
 }
@@ -380,6 +432,24 @@ impl Lease<'_> {
     #[must_use]
     pub const fn id(&self) -> JobId {
         self.id
+    }
+
+    /// The label the UI shows for this job.
+    #[must_use]
+    pub fn label(&self) -> &str {
+        &self.label
+    }
+
+    /// The payload the job was queued with.
+    #[must_use]
+    pub fn payload(&self) -> Arc<dyn Any + Send + Sync> {
+        Arc::clone(&self.payload)
+    }
+
+    /// The token this job's worker polls; a [`Queue::cancel`] trips it.
+    #[must_use]
+    pub fn cancel_token(&self) -> CancelToken {
+        self.cancel.clone()
     }
 
     /// Whether the user asked to stop this job.
@@ -635,6 +705,39 @@ mod tests {
             !job.cancel_requested,
             "the row must stop showing a pending cancel"
         );
+    }
+
+    #[test]
+    fn each_lease_returns_its_own_payload() {
+        let queue = queue();
+        let _first = queue.enqueue_with("a.mp4", std::sync::Arc::new(1_u32));
+        let _second = queue.enqueue_with("b.mp4", std::sync::Arc::new(2_u32));
+
+        let first_lease = queue.claim().expect("the first slot is free");
+        let second_lease = queue.claim().expect("the second slot is free");
+
+        assert_eq!(first_lease.label(), "a.mp4");
+        assert_eq!(second_lease.label(), "b.mp4");
+        assert_eq!(
+            first_lease.payload().downcast_ref::<u32>().copied(),
+            Some(1)
+        );
+        assert_eq!(
+            second_lease.payload().downcast_ref::<u32>().copied(),
+            Some(2)
+        );
+    }
+
+    #[test]
+    fn cancelling_a_running_job_trips_its_token() {
+        let queue = Queue::new(1, 8);
+        let id = queue.enqueue("a.mp4");
+        let lease = queue.claim().expect("the only slot is free");
+        let token = lease.cancel_token();
+
+        assert!(!token.is_cancelled());
+        assert!(queue.cancel(id));
+        assert!(token.is_cancelled(), "the worker polls this token");
     }
 
     #[test]
