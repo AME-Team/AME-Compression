@@ -22,6 +22,9 @@ use ame_jobs::{JobOutcome, Queue};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, State};
 
+/// The window's compression-mode string for a target-size encode.
+const COMPRESSION_MODE_TARGET_SIZE: &str = "target_size";
+
 /// How long an idle worker waits before looking for work again.
 const IDLE_POLL: Duration = Duration::from_millis(100);
 
@@ -99,6 +102,10 @@ pub struct JobView {
     pub cancel_requested: bool,
     /// Failure detail, when the job failed.
     pub message: Option<String>,
+    /// Size of the produced file, once it exists.
+    pub output_bytes: Option<u64>,
+    /// Whether a requested target size was met.
+    pub target_size_achieved: Option<bool>,
 }
 
 /// Runs `FFmpeg` for one queued job.
@@ -108,6 +115,71 @@ pub struct FfmpegEncoder {
     pub ffmpeg: PathBuf,
     /// Window handle used to stream progress events.
     pub app: AppHandle,
+    /// Output size and target outcome, keyed by job id.
+    pub results: Arc<parking_lot::Mutex<std::collections::HashMap<u64, JobResult>>>,
+}
+
+/// What the encoder learned about a finished job.
+#[derive(Debug, Clone, Copy)]
+pub struct JobResult {
+    /// Size of the produced file, in bytes.
+    pub output_bytes: u64,
+    /// Whether the file stayed within a requested target.
+    pub target_size_achieved: Option<bool>,
+}
+
+impl FfmpegEncoder {
+    /// Turns a size target into a bitrate budget, when one was requested.
+    ///
+    /// # Errors
+    ///
+    /// Returns a user-facing message when the target cannot be honoured.
+    fn bitrate_plan(
+        &self,
+        request: &VideoJobRequest,
+    ) -> Result<Option<ame_core::target::TargetBitratePlan>, String> {
+        let size_mode = request.compression_mode.as_deref() == Some(COMPRESSION_MODE_TARGET_SIZE);
+        if !size_mode
+            && request.target_size_bytes.is_none()
+            && request.target_size_percent.is_none()
+        {
+            return Ok(None);
+        }
+        let input_size = std::fs::metadata(&request.input)
+            .map_err(|error| format!("入力ファイルの大きさを取得できませんでした（{error}）。"))?
+            .len();
+        let duration = request
+            .duration_us
+            .map(|micros| micros as f64 / 1_000_000.0);
+        let audio = format!("{}k", request.audio_bitrate_kbps);
+        ame_core::target::resolve_target_bitrate(
+            input_size,
+            duration,
+            Some(&audio),
+            ame_core::target::SizeTarget::from_parts(
+                request.target_size_bytes,
+                request.target_size_percent,
+            ),
+            request.audio_enabled,
+        )
+        .map(Some)
+        .map_err(|error| error.to_string())
+    }
+
+    /// Records the produced size, and whether it stayed within the target.
+    fn record_result(&self, id: u64, output: &PathBuf, target: Option<u64>) {
+        let Ok(metadata) = std::fs::metadata(output) else {
+            return;
+        };
+        let output_bytes = metadata.len();
+        self.results.lock().insert(
+            id,
+            JobResult {
+                output_bytes,
+                target_size_achieved: target.map(|limit| output_bytes <= limit),
+            },
+        );
+    }
 }
 
 impl Encode for FfmpegEncoder {
@@ -149,41 +221,99 @@ impl Encode for FfmpegEncoder {
         command.ten_bit = request.ten_bit;
         command.visual_tuning = request.visual_tuning;
 
-        let args = command.single_pass((request.source_width, request.source_height));
-        let Some(process) = command_from_args(&args) else {
-            return JobOutcome::Failed("FFmpeg の起動引数を組み立てられませんでした。".to_owned());
+        let id = job.id.value();
+        let duration_us = request.duration_us;
+        let source = (request.source_width, request.source_height);
+
+        let plan = match self.bitrate_plan(request) {
+            Ok(plan) => plan,
+            Err(message) => return JobOutcome::Failed(message),
         };
 
-        let id = job.id.value();
-        let app = self.app.clone();
-        let duration_us = request.duration_us;
-        let mut sink = |update: ProgressUpdate| {
-            // A container with no duration has no denominator: report nothing
-            // rather than a fraction the UI cannot justify.
-            if let Some(fraction) = duration_us.and_then(|total| update.fraction_of(total)) {
-                // The queue records the value the job list renders; the event
-                // carries the same value to the window.
-                progress(fraction);
-                let _sent = app.emit("job-progress", JobProgress { id, fraction });
+        // One closure drives every pass; `base`/`span` put pass 1 in the first
+        // half of the bar and pass 2 in the second.
+        let mut run = |args: &[std::ffi::OsString],
+                       base: f64,
+                       span: f64|
+         -> Result<ame_ffmpeg::EncodeOutcome, String> {
+            let Some(process) = command_from_args(args) else {
+                return Err("FFmpeg の起動引数を組み立てられませんでした。".to_owned());
+            };
+            let mut sink = |update: ProgressUpdate| {
+                // A container with no duration has no denominator: report
+                // nothing rather than a fraction the UI cannot justify.
+                if let Some(fraction) = duration_us.and_then(|total| update.fraction_of(total)) {
+                    let value = base + fraction * span;
+                    // The queue records what the list renders; the event
+                    // carries the same value to the window.
+                    progress(value);
+                    let _sent = self.app.emit(
+                        "job-progress",
+                        JobProgress {
+                            id,
+                            fraction: value,
+                        },
+                    );
+                }
+            };
+            run_encode(process, cancel, &mut sink).map_err(|error| error.to_string())
+        };
+
+        let outcome = if let Some(plan) = plan {
+            let pass_log = request.output.with_extension("passlog");
+            let (pass1, pass2) =
+                command.two_pass(source, BitrateKbps::from_kbps(plan.video_kbps), &pass_log);
+            let first = match run(&pass1, 0.0, 0.5) {
+                Ok(outcome) => outcome,
+                Err(message) => return JobOutcome::Failed(message),
+            };
+            match first.exit {
+                EncodeExit::Cancelled => return JobOutcome::Cancelled,
+                EncodeExit::Finished(Some(0)) => {}
+                EncodeExit::Finished(_) => {
+                    return JobOutcome::Failed(format!(
+                        "1 パス目の解析に失敗しました（{}）。",
+                        last_meaningful_line(&first.log)
+                    ));
+                }
+            }
+            let second = match run(&pass2, 0.5, 0.5) {
+                Ok(outcome) => outcome,
+                Err(message) => return JobOutcome::Failed(message),
+            };
+            remove_pass_log(&pass_log);
+            second
+        } else {
+            let args = command.single_pass(source);
+            match run(&args, 0.0, 1.0) {
+                Ok(outcome) => outcome,
+                Err(message) => return JobOutcome::Failed(message),
             }
         };
 
-        match run_encode(process, cancel, &mut sink) {
-            Ok(outcome) => match outcome.exit {
-                EncodeExit::Finished(Some(0)) => JobOutcome::Completed,
-                EncodeExit::Cancelled => JobOutcome::Cancelled,
-                EncodeExit::Finished(_code) => JobOutcome::Failed(format!(
-                    "エンコードに失敗しました（{}）。",
-                    last_meaningful_line(&outcome.log)
-                )),
-            },
-            Err(error) => JobOutcome::Failed(error.to_string()),
+        match outcome.exit {
+            EncodeExit::Finished(Some(0)) => {
+                self.record_result(id, &request.output, plan.map(|plan| plan.target_bytes));
+                JobOutcome::Completed
+            }
+            EncodeExit::Cancelled => JobOutcome::Cancelled,
+            EncodeExit::Finished(_code) => JobOutcome::Failed(format!(
+                "エンコードに失敗しました（{}）。",
+                last_meaningful_line(&outcome.log)
+            )),
         }
     }
 }
 
-/// Shared state for the worker threads.
-#[derive(Debug)]
+/// Deletes the statistics files a two-pass encode leaves behind.
+fn remove_pass_log(pass_log: &std::path::Path) {
+    for suffix in ["-0.log", "-0.log.mbtree"] {
+        let mut path = pass_log.as_os_str().to_owned();
+        path.push(suffix);
+        let _removed = std::fs::remove_file(PathBuf::from(path));
+    }
+}
+
 pub struct AppJobs {
     /// The queue every worker pulls from.
     queue: Arc<Queue>,
@@ -195,6 +325,8 @@ pub struct AppJobs {
     startup_error: parking_lot::Mutex<Option<String>>,
     /// Handles of the running workers, so a new job can wake them.
     workers: parking_lot::Mutex<Vec<thread::JoinHandle<()>>>,
+    /// Output sizes, shared with the encoder.
+    results: Arc<parking_lot::Mutex<std::collections::HashMap<u64, JobResult>>>,
 }
 
 impl AppJobs {
@@ -209,9 +341,15 @@ impl AppJobs {
         max_concurrent: usize,
         deadline: Option<Duration>,
     ) -> Self {
+        let results = Arc::new(parking_lot::Mutex::new(std::collections::HashMap::new()));
         Self {
             queue: Arc::new(Queue::new(max_concurrent, 32)),
-            encoder: Arc::new(FfmpegEncoder { ffmpeg, app }),
+            encoder: Arc::new(FfmpegEncoder {
+                ffmpeg,
+                app,
+                results: Arc::clone(&results),
+            }),
+            results,
             deadline,
             startup_error: parking_lot::Mutex::new(None),
             workers: parking_lot::Mutex::new(Vec::new()),
@@ -272,6 +410,16 @@ impl AppJobs {
                 state: describe_state(&job.state),
                 progress: job.progress,
                 cancel_requested: job.cancel_requested,
+                output_bytes: self
+                    .results
+                    .lock()
+                    .get(&job.id.value())
+                    .map(|result| result.output_bytes),
+                target_size_achieved: self
+                    .results
+                    .lock()
+                    .get(&job.id.value())
+                    .and_then(|result| result.target_size_achieved),
                 message: match &job.state {
                     ame_jobs::JobState::Queued
                     | ame_jobs::JobState::Running
