@@ -244,9 +244,10 @@ pub enum VolumeGain {
 
 /// Parses the three shapes the window sends for volume gain.
 ///
-/// `"3dB"` is taken literally, `"1.5"` is a multiplier (so `3.5 dB`, not
-/// `1.5 dB`), and `"auto"` is deferred. Values are rounded to one decimal so
-/// the rendered command matches the Python tree.
+/// `"3dB"` is taken literally (`3.45dB` stays `3.45`), `"1.5"` is a multiplier
+/// (so `3.5 dB`, not `1.5 dB`), and `"auto"` is deferred. Only the multiplier
+/// is rounded, and the suffix is matched case-insensitively, both because the
+/// Python tree does exactly that.
 #[must_use]
 pub fn parse_volume_gain(raw: &str) -> Option<VolumeGain> {
     let text = raw.trim();
@@ -256,21 +257,35 @@ pub fn parse_volume_gain(raw: &str) -> Option<VolumeGain> {
     if text.eq_ignore_ascii_case("auto") {
         return Some(VolumeGain::Auto);
     }
-    text.strip_suffix("dB").map_or_else(
-        || {
-            text.parse::<f32>()
-                .ok()
-                .filter(|value| *value > 0.0)
-                .map(|value| VolumeGain::Multiplier(round_to_tenth(20.0 * value.log10())))
-        },
-        |decibels| {
-            decibels
-                .trim()
-                .parse::<f32>()
-                .ok()
-                .map(|value| VolumeGain::Decibels(round_to_tenth(value)))
-        },
-    )
+    text.get(..text.len().saturating_sub(2))
+        .filter(|_| text.to_ascii_lowercase().ends_with("db"))
+        .map_or_else(
+            || {
+                text.parse::<f32>()
+                    .ok()
+                    .filter(|value| *value > 0.0)
+                    .map(|value| VolumeGain::Multiplier(round_to_tenth(20.0 * value.log10())))
+            },
+            |decibels| {
+                decibels
+                    .trim()
+                    .parse::<f32>()
+                    .ok()
+                    .map(VolumeGain::Decibels)
+            },
+        )
+}
+
+/// Renders a decibel value the way `str(float)` does in Python.
+///
+/// `3.0` becomes `"3.0"` (not `"3"`) and `3.45` stays `"3.45"`, so the command
+/// matches the Python tree byte for byte.
+fn format_decibels(value: f32) -> String {
+    if value.fract() == 0.0 {
+        format!("{value:.1}")
+    } else {
+        format!("{value}")
+    }
 }
 
 /// Rounds to one decimal place the way `round(x, 1)` does in Python.
@@ -296,7 +311,7 @@ pub fn build_audio_filter(gain_db: Option<f32>, denoise_level: Option<f32>) -> O
         filters.push(format!("afftdn=nr={reduction:.2}"));
     }
     if let Some(gain) = gain_db {
-        filters.push(format!("volume={gain:.1}dB"));
+        filters.push(format!("volume={}dB", format_decibels(gain)));
     }
     if filters.is_empty() {
         None
@@ -581,6 +596,11 @@ mod tests {
             Some("volume=3.0dB".to_owned())
         );
         assert_eq!(
+            super::build_audio_filter(Some(3.45), None),
+            Some("volume=3.45dB".to_owned()),
+            "Python keeps two decimals when the input has them"
+        );
+        assert_eq!(
             super::build_audio_filter(Some(-2.5), Some(0.25)),
             Some("afftdn=nr=24.25,volume=-2.5dB".to_owned())
         );
@@ -593,8 +613,14 @@ mod tests {
             Some(super::VolumeGain::Decibels(3.0))
         );
         assert_eq!(
-            super::parse_volume_gain(" 3 dB "),
-            Some(super::VolumeGain::Decibels(3.0))
+            super::parse_volume_gain("3DB"),
+            Some(super::VolumeGain::Decibels(3.0)),
+            "the suffix is matched case-insensitively"
+        );
+        assert_eq!(
+            super::parse_volume_gain("3.45dB"),
+            Some(super::VolumeGain::Decibels(3.45)),
+            "an explicit decibel value is never rounded"
         );
         assert_eq!(
             super::parse_volume_gain("1.5"),
