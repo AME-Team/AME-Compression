@@ -10,7 +10,7 @@
 use std::any::Any;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::channel;
+use std::sync::mpsc::{RecvTimeoutError, channel};
 use std::thread;
 use std::time::Duration;
 
@@ -73,10 +73,18 @@ pub fn run_next(
             let flag = &timed_out;
             scope.spawn(move || {
                 // The sender drops as soon as the encode returns, so a fast
-                // encode leaves no thread waiting for the whole deadline.
-                if finished_receiver.recv_timeout(limit).is_err() {
-                    flag.store(true, Ordering::Relaxed);
-                    let _cancelled = queue.cancel(id);
+                // encode ends this thread immediately. Only `Timeout` means the
+                // deadline passed: `Disconnected` means the encode finished, and
+                // treating it as a timeout would fail every successful job.
+                match finished_receiver.recv_timeout(limit) {
+                    Err(RecvTimeoutError::Timeout) => {
+                        // `false` means the user had already cancelled; keep
+                        // their reason instead of overwriting it with "timeout".
+                        if queue.cancel(id) {
+                            flag.store(true, Ordering::Relaxed);
+                        }
+                    }
+                    Ok(()) | Err(RecvTimeoutError::Disconnected) => {}
                 }
             })
         });
@@ -270,6 +278,57 @@ mod tests {
             queue.claim().map(|lease| lease.id()),
             Some(next),
             "the next job can use the freed slot"
+        );
+    }
+
+    #[test]
+    fn a_fast_encode_with_a_deadline_still_completes() {
+        let queue = Queue::new(1, 8);
+        let id = queue.enqueue("a.mp4");
+        let encoder = Scripted::new(vec![0.5], JobOutcome::Completed);
+
+        let (_, outcome) = run_next(&queue, &encoder, Some(std::time::Duration::from_secs(10)))
+            .expect("a job was queued");
+
+        assert_eq!(
+            outcome,
+            JobOutcome::Completed,
+            "finishing early is not a timeout"
+        );
+        assert_eq!(
+            queue.snapshot(id).map(|job| job.state),
+            Some(JobState::Completed)
+        );
+    }
+
+    #[test]
+    fn a_user_cancel_wins_over_a_later_deadline() {
+        let queue = Queue::new(1, 8);
+        let id = queue.enqueue("a.mp4");
+        let (started_sender, started) = std::sync::mpsc::channel();
+        let saw_cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let encoder = Hanging {
+            started: started_sender,
+            saw_cancel: Arc::clone(&saw_cancel),
+        };
+
+        let (_, outcome) = std::thread::scope(|scope| {
+            let worker =
+                scope.spawn(|| run_next(&queue, &encoder, Some(std::time::Duration::from_secs(5))));
+            assert!(
+                started
+                    .recv_timeout(std::time::Duration::from_secs(2))
+                    .is_ok()
+            );
+            assert!(queue.cancel(id), "the user presses stop");
+            worker.join().expect("the worker finishes")
+        })
+        .expect("a job was queued");
+
+        assert_eq!(
+            outcome,
+            JobOutcome::Cancelled,
+            "the user's reason must survive the watchdog"
         );
     }
 
