@@ -52,14 +52,14 @@ pub struct VideoJobRequest {
     pub audio_enabled: bool,
     /// Audio bitrate in kbps.
     pub audio_bitrate_kbps: u32,
-    /// `"crf"` or `"size"`; a size target switches to two passes.
+    /// `"crf"` or `"target_size"`; the latter switches to two passes.
     pub compression_mode: Option<String>,
     /// Absolute target size in bytes.
     pub target_size_bytes: Option<u64>,
     /// Target size as a percentage of the input.
     pub target_size_percent: Option<f64>,
     /// Volume setting exactly as the window sends it (`"auto"`, `"1.5"`, `"3dB"`).
-    pub audio_gain: Option<String>,
+    pub volume_gain_db: Option<String>,
     /// Denoise level in `0.0..=1.0`; `0.0` keeps the original audio.
     pub denoise_level: Option<f32>,
 }
@@ -116,7 +116,7 @@ impl Encode for FfmpegEncoder {
             return JobOutcome::Failed("ジョブの内容を読み取れませんでした。".to_owned());
         };
 
-        let gain = match request.audio_gain.as_deref().map(parse_volume_gain) {
+        let gain = match request.volume_gain_db.as_deref().map(parse_volume_gain) {
             None => None,
             Some(None) => {
                 return JobOutcome::Failed(
