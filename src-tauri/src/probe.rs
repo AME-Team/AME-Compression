@@ -29,6 +29,10 @@ pub struct ProbeView {
 /// Returns a user-facing message when `ffprobe` cannot start, times out, or
 /// reports something that cannot be parsed.
 #[tauri::command]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Tauri injects command arguments by value"
+)]
 pub fn probe_media(path: String) -> Result<ProbeView, String> {
     let runner = ProbeRunner::new("ffprobe");
     let probe = runner
