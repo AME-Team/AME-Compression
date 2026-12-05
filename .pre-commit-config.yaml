@@ -89,7 +89,13 @@ repos:
         pass_filenames: false
       - id: rust-clippy
         name: "rust: cargo clippy (deny warnings)"
-        entry: cargo clippy -p ame-core --all-targets --all-features -- -D warnings
+        entry: cargo clippy -p ame-core -p ame-ffmpeg -p ame-jobs --all-targets --all-features -- -D warnings
+        language: system
+        files: \.rs$
+        pass_filenames: false
+      - id: rust-doc
+        name: "rust: cargo doc (deny warnings)"
+        entry: env "RUSTDOCFLAGS=-D warnings" cargo doc -p ame-core -p ame-ffmpeg -p ame-jobs --no-deps
         language: system
         files: \.rs$
         pass_filenames: false

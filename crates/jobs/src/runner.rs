@@ -1,7 +1,7 @@
 //! Drives one job at a time from the queue to the encoder.
 //!
 //! The queue owns the rules; this module owns the hand-off. It claims a
-//! [`Lease`], runs the caller's encoder with the job's payload and cancel
+//! lease, runs the caller's encoder with the job's payload and cancel
 //! token, forwards the progress fractions into the queue and records the
 //! outcome. Everything process-shaped stays behind the [`Encode`] callback, so
 //! the loop is testable with a fake encoder while the real one lives in the
@@ -9,10 +9,17 @@
 
 use std::any::Any;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::channel;
+use std::thread;
+use std::time::Duration;
 
 use ame_ffmpeg::CancelToken;
 
 use crate::{JobId, JobOutcome, Queue};
+
+/// Recorded when the watchdog stopped an encode that ran past its deadline.
+pub const TIMEOUT_REASON: &str = "エンコードが制限時間を超えたため停止しました。";
 
 /// Receives the fractions the encoder reports, already on the job's behalf.
 pub type ProgressSink<'a> = &'a mut dyn FnMut(f64);
@@ -44,7 +51,11 @@ pub trait Encode: Send + Sync {
 /// taken). A panic inside `encoder` unwinds through the lease, whose `Drop`
 /// records the job as failed and frees the slot; the panic reaches the caller
 /// so the worker thread can report it.
-pub fn run_next(queue: &Queue, encoder: &dyn Encode) -> Option<(JobId, JobOutcome)> {
+pub fn run_next(
+    queue: &Queue,
+    encoder: &dyn Encode,
+    deadline: Option<Duration>,
+) -> Option<(JobId, JobOutcome)> {
     let lease = queue.claim()?;
     let id = lease.id();
     let job = Job {
@@ -54,14 +65,41 @@ pub fn run_next(queue: &Queue, encoder: &dyn Encode) -> Option<(JobId, JobOutcom
     };
     let cancel = lease.cancel_token();
 
-    let mut progress = |fraction: f64| queue.set_progress(id, fraction);
-    let outcome = encoder.encode(&job, &cancel, &mut progress);
+    let timed_out = AtomicBool::new(false);
+    let (finished_sender, finished_receiver) = channel::<()>();
 
-    let reported = outcome.clone();
-    // `complete` can only refuse when the job was already finished elsewhere;
-    // that state stands, and the lease released the slot either way.
-    let _accepted = lease.complete(outcome);
-    Some((id, reported))
+    let (outcome, hit_deadline) = thread::scope(|scope| {
+        let watchdog = deadline.map(|limit| {
+            let flag = &timed_out;
+            scope.spawn(move || {
+                // The sender drops as soon as the encode returns, so a fast
+                // encode leaves no thread waiting for the whole deadline.
+                if finished_receiver.recv_timeout(limit).is_err() {
+                    flag.store(true, Ordering::Relaxed);
+                    let _cancelled = queue.cancel(id);
+                }
+            })
+        });
+
+        let mut progress = |fraction: f64| queue.set_progress(id, fraction);
+        let outcome = encoder.encode(&job, &cancel, &mut progress);
+        drop(finished_sender);
+        if let Some(handle) = watchdog {
+            let _joined = handle.join();
+        }
+        (outcome, timed_out.load(Ordering::Relaxed))
+    });
+
+    // A watchdog stop is a deadline, not a user cancel: the distinction is what
+    // tells the UI to explain the time limit instead of "cancelled".
+    let reported = if hit_deadline {
+        JobOutcome::Failed(TIMEOUT_REASON.to_owned())
+    } else {
+        outcome
+    };
+    let recorded = reported.clone();
+    let _accepted = lease.complete(reported);
+    Some((id, recorded))
 }
 
 #[cfg(test)]
@@ -72,7 +110,7 @@ mod tests {
 
     use ame_ffmpeg::CancelToken;
 
-    use super::{Encode, Job, ProgressSink, run_next};
+    use super::{Encode, Job, ProgressSink, TIMEOUT_REASON, run_next};
     use crate::{JobOutcome, JobState, Queue, WORKER_STOPPED};
 
     /// An encoder that reports a fixed list of fractions and then finishes.
@@ -117,6 +155,47 @@ mod tests {
         }
     }
 
+    /// An encoder that only stops when its token is tripped.
+    ///
+    /// The wait is bounded so a mutant that forgets to trip the token fails the
+    /// assertions instead of hanging the test suite.
+    struct Hanging {
+        /// Signals the test once the encoder starts.
+        started: std::sync::mpsc::Sender<()>,
+        /// Set to true when the encoder observed the cancel.
+        saw_cancel: Arc<std::sync::atomic::AtomicBool>,
+    }
+
+    impl Encode for Hanging {
+        fn encode(
+            &self,
+            _job: &Job,
+            cancel: &CancelToken,
+            _progress: ProgressSink<'_>,
+        ) -> JobOutcome {
+            let _started = self.started.send(());
+            let (ticker, clock) = std::sync::mpsc::channel::<()>();
+            let started_at = std::time::Instant::now();
+            let mut cancelled = false;
+            while started_at.elapsed() < std::time::Duration::from_secs(1) {
+                if cancel.is_cancelled() {
+                    cancelled = true;
+                    break;
+                }
+                // Waiting on the channel replaces `thread::sleep`, which the
+                // workspace lints forbid.
+                let _waited = clock.recv_timeout(std::time::Duration::from_millis(5));
+            }
+            drop(ticker);
+            self.saw_cancel.store(cancelled, Ordering::Relaxed);
+            if cancelled {
+                JobOutcome::Cancelled
+            } else {
+                JobOutcome::Completed
+            }
+        }
+    }
+
     /// An encoder that panics, standing in for a broken worker.
     struct Exploding;
 
@@ -136,7 +215,7 @@ mod tests {
         let queue = Queue::new(1, 8);
         let encoder = Scripted::new(Vec::new(), JobOutcome::Completed);
 
-        assert!(run_next(&queue, &encoder).is_none());
+        assert!(run_next(&queue, &encoder, None).is_none());
     }
 
     #[test]
@@ -145,7 +224,7 @@ mod tests {
         let id = queue.enqueue_with("a.mp4", Arc::new("settings".to_owned()));
         let encoder = Scripted::new(vec![0.25, 0.75], JobOutcome::Completed);
 
-        let (ran, outcome) = run_next(&queue, &encoder).expect("a job was queued");
+        let (ran, outcome) = run_next(&queue, &encoder, None).expect("a job was queued");
 
         assert_eq!(ran, id);
         assert_eq!(outcome, JobOutcome::Completed);
@@ -162,7 +241,7 @@ mod tests {
         let id = queue.enqueue("a.mp4");
         let encoder = Scripted::new(Vec::new(), JobOutcome::Failed("invalid data".to_owned()));
 
-        let (_, outcome) = run_next(&queue, &encoder).expect("a job was queued");
+        let (_, outcome) = run_next(&queue, &encoder, None).expect("a job was queued");
 
         assert_eq!(outcome, JobOutcome::Failed("invalid data".to_owned()));
         assert_eq!(
@@ -178,7 +257,7 @@ mod tests {
         let next = queue.enqueue("b.mp4");
 
         let panicked = catch_unwind(AssertUnwindSafe(|| {
-            drop(run_next(&queue, &Exploding));
+            drop(run_next(&queue, &Exploding, None));
         }));
 
         assert!(panicked.is_err(), "the panic reaches the worker thread");
@@ -195,6 +274,43 @@ mod tests {
     }
 
     #[test]
+    fn the_deadline_stops_a_hanging_encode_and_reports_a_timeout() {
+        let queue = Queue::new(1, 8);
+        let id = queue.enqueue("a.mp4");
+        let (started_sender, started) = std::sync::mpsc::channel();
+        let saw_cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let encoder = Hanging {
+            started: started_sender,
+            saw_cancel: Arc::clone(&saw_cancel),
+        };
+
+        let (ran, outcome) = run_next(
+            &queue,
+            &encoder,
+            Some(std::time::Duration::from_millis(120)),
+        )
+        .expect("a job was queued");
+
+        assert!(
+            started
+                .recv_timeout(std::time::Duration::from_secs(2))
+                .is_ok()
+        );
+        assert_eq!(ran, id);
+        assert!(
+            saw_cancel.load(Ordering::Relaxed),
+            "the watchdog must trip the job's token, not just report a timeout"
+        );
+        assert_eq!(outcome, JobOutcome::Failed(TIMEOUT_REASON.to_owned()));
+        assert_eq!(
+            queue.snapshot(id).map(|job| job.state),
+            Some(JobState::Failed(TIMEOUT_REASON.to_owned())),
+            "a timeout is not a user cancel"
+        );
+        assert_eq!(queue.running(), 0, "the slot is free again");
+    }
+
+    #[test]
     fn no_slot_means_no_encode() {
         let queue = Queue::new(1, 8);
         let _first = queue.enqueue("a.mp4");
@@ -203,7 +319,7 @@ mod tests {
 
         // Hold the only slot with a lease that never completes.
         let lease = queue.claim().expect("the slot is free");
-        assert!(run_next(&queue, &encoder).is_none());
+        assert!(run_next(&queue, &encoder, None).is_none());
         assert_eq!(encoder.calls.load(Ordering::Relaxed), 0);
         drop(lease);
     }
@@ -214,7 +330,7 @@ mod tests {
         let id = queue.enqueue("a.mp4");
         let encoder = Scripted::new(vec![-1.0, 2.0], JobOutcome::Cancelled);
 
-        let (_, outcome) = run_next(&queue, &encoder).expect("a job was queued");
+        let (_, outcome) = run_next(&queue, &encoder, None).expect("a job was queued");
 
         assert_eq!(outcome, JobOutcome::Cancelled);
         assert_eq!(
