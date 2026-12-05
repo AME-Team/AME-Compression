@@ -180,6 +180,10 @@ impl FfmpegEncoder {
     }
 
     /// Keeps the result map bounded, mirroring the queue's history limit.
+    #[expect(
+        clippy::significant_drop_tightening,
+        reason = "the prune must decide and remove under one lock"
+    )]
     fn prune_results(&self) {
         const KEEP: usize = 32;
         let mut results = self.results.lock();
@@ -294,11 +298,10 @@ impl Encode for FfmpegEncoder {
                     ));
                 }
             }
-            let second = match run(&pass2, 0.5, 0.5) {
+            match run(&pass2, 0.5, 0.5) {
                 Ok(outcome) => outcome,
                 Err(message) => return JobOutcome::Failed(message),
-            };
-            second
+            }
         } else {
             let args = command.single_pass(source);
             match run(&args, 0.0, 1.0) {
