@@ -28,7 +28,7 @@
 | **リポジトリ**             | `tarminjapan/amecompression`                                           |
 | **ライセンス**             | MIT                                                                    |
 | **Rust バージョン**        | 1.100.1（`rust-toolchain.toml` で固定）                                |
-| **Python バージョン**      | >= 3.10（移行完了までの保守のみ。新機能は Rust 側に実装する）          |
+| **Python バージョン**      | >= 3.12（移行完了までの保守のみ。新機能は Rust 側に実装する）          |
 | **パッケージマネージャー** | `cargo` (Rust), `npm` (フロントエンド), `uv` (Python・保守のみ)        |
 
 ---
