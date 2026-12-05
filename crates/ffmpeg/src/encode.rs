@@ -4,7 +4,7 @@
 //! passes: that stream is line-separated `key=value` output on stdout, and
 //! [`ProgressParser`] emits an update on each `progress=` line. Stderr carries
 //! the banners, warnings and the final `Stream mapping`; its default status
-//! line is rewritten with `\r` instead of `\n`, so [`pump_lines`] joins those
+//! line is rewritten with `\r` instead of `\n`, so `pump_lines` joins those
 //! fragments into one bounded line rather than treating them as progress. The
 //! loop keeps only the non-progress lines in a [`LogTail`] for failure reports
 //! and stops the process as soon as the caller cancels.
