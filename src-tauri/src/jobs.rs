@@ -106,6 +106,8 @@ pub struct JobView {
     pub output_bytes: Option<u64>,
     /// Whether a requested target size was met.
     pub target_size_achieved: Option<bool>,
+    /// `video` or `audio`, matching the window's `JobType`.
+    pub kind: String,
 }
 
 /// Runs `FFmpeg` for one queued job.
@@ -530,6 +532,7 @@ impl AppJobs {
                 state: describe_state(&job.state),
                 progress: job.progress,
                 cancel_requested: job.cancel_requested,
+                kind: "video".to_owned(),
                 output_bytes: self
                     .results
                     .lock()
