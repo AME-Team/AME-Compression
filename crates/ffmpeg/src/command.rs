@@ -231,6 +231,53 @@ impl VideoCommand {
     }
 }
 
+/// A user-supplied volume setting, before it becomes a decibel value.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum VolumeGain {
+    /// `"3dB"` — already written in decibels.
+    Decibels(f32),
+    /// `"1.5"` — a multiplier, converted with `20 * log10(m)`.
+    Multiplier(f32),
+    /// `"auto"` — needs a loudness analysis pass.
+    Auto,
+}
+
+/// Parses the three shapes the window sends for volume gain.
+///
+/// `"3dB"` is taken literally, `"1.5"` is a multiplier (so `3.5 dB`, not
+/// `1.5 dB`), and `"auto"` is deferred. Values are rounded to one decimal so
+/// the rendered command matches the Python tree.
+#[must_use]
+pub fn parse_volume_gain(raw: &str) -> Option<VolumeGain> {
+    let text = raw.trim();
+    if text.is_empty() {
+        return None;
+    }
+    if text.eq_ignore_ascii_case("auto") {
+        return Some(VolumeGain::Auto);
+    }
+    text.strip_suffix("dB").map_or_else(
+        || {
+            text.parse::<f32>()
+                .ok()
+                .filter(|value| *value > 0.0)
+                .map(|value| VolumeGain::Multiplier(round_to_tenth(20.0 * value.log10())))
+        },
+        |decibels| {
+            decibels
+                .trim()
+                .parse::<f32>()
+                .ok()
+                .map(|value| VolumeGain::Decibels(round_to_tenth(value)))
+        },
+    )
+}
+
+/// Rounds to one decimal place the way `round(x, 1)` does in Python.
+fn round_to_tenth(value: f32) -> f32 {
+    (value * 10.0).round() / 10.0
+}
+
 /// Builds the `-af` chain for volume gain and denoise.
 ///
 /// Mirrors `backend/video.py:_prepare_audio_args` + `volume.py:
@@ -537,6 +584,45 @@ mod tests {
             super::build_audio_filter(Some(-2.5), Some(0.25)),
             Some("afftdn=nr=24.25,volume=-2.5dB".to_owned())
         );
+    }
+
+    #[test]
+    fn the_three_volume_shapes_are_parsed_like_python() {
+        assert_eq!(
+            super::parse_volume_gain("3dB"),
+            Some(super::VolumeGain::Decibels(3.0))
+        );
+        assert_eq!(
+            super::parse_volume_gain(" 3 dB "),
+            Some(super::VolumeGain::Decibels(3.0))
+        );
+        assert_eq!(
+            super::parse_volume_gain("1.5"),
+            Some(super::VolumeGain::Multiplier(3.5)),
+            "a bare number is a multiplier: 20*log10(1.5) = 3.5"
+        );
+        assert_eq!(
+            super::parse_volume_gain("3"),
+            Some(super::VolumeGain::Multiplier(9.5)),
+            "20*log10(3) = 9.5"
+        );
+        assert_eq!(
+            super::parse_volume_gain("auto"),
+            Some(super::VolumeGain::Auto)
+        );
+        assert_eq!(
+            super::parse_volume_gain("AUTO"),
+            Some(super::VolumeGain::Auto)
+        );
+        assert_eq!(super::parse_volume_gain(""), None);
+        assert_eq!(super::parse_volume_gain("   "), None);
+        assert_eq!(
+            super::parse_volume_gain("0"),
+            None,
+            "a zero multiplier is mute"
+        );
+        assert_eq!(super::parse_volume_gain("-1"), None);
+        assert_eq!(super::parse_volume_gain("loud"), None);
     }
 
     #[test]
