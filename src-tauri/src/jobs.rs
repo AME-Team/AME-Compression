@@ -665,9 +665,22 @@ mod settings_tests {
     use super::JobSettings;
     use std::time::Duration;
 
-    fn load(text: &str) -> JobSettings {
+    /// Unique path per call: `cargo test` runs these in one process on several
+    /// threads, so a PID-only name lets one test read another's fixture.
+    fn unique_path() -> std::path::PathBuf {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT: AtomicU64 = AtomicU64::new(0);
         let mut path = std::env::temp_dir();
-        path.push(format!("ame-settings-{}.json", std::process::id()));
+        path.push(format!(
+            "ame-settings-{}-{}.json",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        path
+    }
+
+    fn load(text: &str) -> JobSettings {
+        let path = unique_path();
         std::fs::write(&path, text).expect("the fixture is written");
         let settings = JobSettings::load(&path);
         let _removed = std::fs::remove_file(&path);
@@ -676,8 +689,8 @@ mod settings_tests {
 
     #[test]
     fn a_missing_file_keeps_the_python_defaults() {
-        let mut path = std::env::temp_dir();
-        path.push("ame-settings-does-not-exist.json");
+        let mut path = unique_path();
+        path.set_file_name("ame-settings-missing.json");
         let settings = JobSettings::load(&path);
         assert_eq!(settings.max_concurrent, 1);
         assert_eq!(settings.deadline, None);
