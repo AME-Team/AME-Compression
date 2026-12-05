@@ -374,10 +374,12 @@ pub struct JobSettings {
 }
 
 impl Default for JobSettings {
+    /// Matches what the Flask tree does today: one encode at a time and no
+    /// timeout. The keys below are how an operator opts into more.
     fn default() -> Self {
         Self {
-            max_concurrent: 2,
-            deadline: Some(Duration::from_hours(6)),
+            max_concurrent: 1,
+            deadline: None,
         }
     }
 }
@@ -402,6 +404,7 @@ impl JobSettings {
             .and_then(|slots| usize::try_from(slots).ok())
             .filter(|slots| *slots > 0)
             .unwrap_or(defaults.max_concurrent);
+        // `0` means "no deadline", the same as leaving the key out.
         let deadline = value
             .get("encode_timeout_hours")
             .and_then(serde_json::Value::as_u64)
@@ -653,4 +656,54 @@ pub fn worker_error(state: State<'_, AppJobs>) -> Result<Option<String>, String>
 )]
 pub fn list_jobs(state: State<'_, AppJobs>) -> Result<Vec<JobView>, String> {
     Ok(state.snapshots())
+}
+
+#[cfg(test)]
+mod settings_tests {
+    use super::JobSettings;
+    use std::time::Duration;
+
+    fn load(text: &str) -> JobSettings {
+        let mut path = std::env::temp_dir();
+        path.push(format!("ame-settings-{}.json", std::process::id()));
+        std::fs::write(&path, text).expect("the fixture is written");
+        let settings = JobSettings::load(&path);
+        let _removed = std::fs::remove_file(&path);
+        settings
+    }
+
+    #[test]
+    fn a_missing_file_keeps_the_python_defaults() {
+        let mut path = std::env::temp_dir();
+        path.push("ame-settings-does-not-exist.json");
+        let settings = JobSettings::load(&path);
+        assert_eq!(settings.max_concurrent, 1);
+        assert_eq!(settings.deadline, None);
+    }
+
+    #[test]
+    fn both_keys_are_read() {
+        let settings = load(r#"{"max_concurrent": 3, "encode_timeout_hours": 2}"#);
+        assert_eq!(settings.max_concurrent, 3);
+        assert_eq!(settings.deadline, Some(Duration::from_hours(2)));
+    }
+
+    #[test]
+    fn a_zero_timeout_means_no_deadline() {
+        let settings = load(r#"{"max_concurrent": 1, "encode_timeout_hours": 0}"#);
+        assert_eq!(settings.deadline, None);
+    }
+
+    #[test]
+    fn broken_json_falls_back_to_the_defaults() {
+        let settings = load("{ not json");
+        assert_eq!(settings.max_concurrent, 1);
+        assert_eq!(settings.deadline, None);
+    }
+
+    #[test]
+    fn a_zero_slot_count_is_ignored() {
+        let settings = load(r#"{"max_concurrent": 0}"#);
+        assert_eq!(settings.max_concurrent, 1);
+    }
 }
