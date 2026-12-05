@@ -135,7 +135,6 @@ impl FfmpegEncoder {
     ///
     /// Returns a user-facing message when the target cannot be honoured.
     fn bitrate_plan(
-        &self,
         request: &VideoJobRequest,
     ) -> Result<Option<ame_core::target::TargetBitratePlan>, String> {
         let size_mode = request.compression_mode.as_deref() == Some(COMPRESSION_MODE_TARGET_SIZE);
@@ -150,7 +149,7 @@ impl FfmpegEncoder {
             .len();
         let duration = request
             .duration_us
-            .map(|micros| micros as f64 / 1_000_000.0);
+            .map(|micros| Duration::from_micros(micros).as_secs_f64());
         let audio = format!("{}k", request.audio_bitrate_kbps);
         ame_core::target::resolve_target_bitrate(
             input_size,
@@ -172,17 +171,21 @@ impl FfmpegEncoder {
             return;
         };
         let output_bytes = metadata.len();
-        self.results.lock().insert(
+        drop(self.results.lock().insert(
             id,
             JobResult {
                 output_bytes,
                 target_size_achieved: target.map(|limit| output_bytes <= limit),
             },
-        );
+        ));
     }
 }
 
 impl Encode for FfmpegEncoder {
+    #[expect(
+        clippy::too_many_lines,
+        reason = "the single-pass and two-pass paths share the progress contract"
+    )]
     fn encode(&self, job: &Job, cancel: &CancelToken, progress: ProgressSink<'_>) -> JobOutcome {
         let Some(request) = job.payload.downcast_ref::<VideoJobRequest>() else {
             return JobOutcome::Failed("ジョブの内容を読み取れませんでした。".to_owned());
@@ -225,7 +228,7 @@ impl Encode for FfmpegEncoder {
         let duration_us = request.duration_us;
         let source = (request.source_width, request.source_height);
 
-        let plan = match self.bitrate_plan(request) {
+        let plan = match Self::bitrate_plan(request) {
             Ok(plan) => plan,
             Err(message) => return JobOutcome::Failed(message),
         };
@@ -243,7 +246,7 @@ impl Encode for FfmpegEncoder {
                 // A container with no duration has no denominator: report
                 // nothing rather than a fraction the UI cannot justify.
                 if let Some(fraction) = duration_us.and_then(|total| update.fraction_of(total)) {
-                    let value = base + fraction * span;
+                    let value = fraction.mul_add(span, base);
                     // The queue records what the list renders; the event
                     // carries the same value to the window.
                     progress(value);
@@ -259,10 +262,10 @@ impl Encode for FfmpegEncoder {
             run_encode(process, cancel, &mut sink).map_err(|error| error.to_string())
         };
 
-        let outcome = if let Some(plan) = plan {
+        let outcome = if let Some(budget) = plan {
             let pass_log = request.output.with_extension("passlog");
             let (pass1, pass2) =
-                command.two_pass(source, BitrateKbps::from_kbps(plan.video_kbps), &pass_log);
+                command.two_pass(source, BitrateKbps::from_kbps(budget.video_kbps), &pass_log);
             let first = match run(&pass1, 0.0, 0.5) {
                 Ok(outcome) => outcome,
                 Err(message) => return JobOutcome::Failed(message),
@@ -293,7 +296,7 @@ impl Encode for FfmpegEncoder {
 
         match outcome.exit {
             EncodeExit::Finished(Some(0)) => {
-                self.record_result(id, &request.output, plan.map(|plan| plan.target_bytes));
+                self.record_result(id, &request.output, plan.map(|budget| budget.target_bytes));
                 JobOutcome::Completed
             }
             EncodeExit::Cancelled => JobOutcome::Cancelled,
@@ -310,10 +313,14 @@ fn remove_pass_log(pass_log: &std::path::Path) {
     for suffix in ["-0.log", "-0.log.mbtree"] {
         let mut path = pass_log.as_os_str().to_owned();
         path.push(suffix);
-        let _removed = std::fs::remove_file(PathBuf::from(path));
+        drop(std::fs::remove_file(PathBuf::from(path)));
     }
 }
 
+#[expect(
+    missing_debug_implementations,
+    reason = "the state is owned by Tauri and never printed"
+)]
 pub struct AppJobs {
     /// The queue every worker pulls from.
     queue: Arc<Queue>,
