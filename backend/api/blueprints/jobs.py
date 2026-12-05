@@ -1,4 +1,5 @@
 import logging
+import os
 from pathlib import Path
 from typing import Any
 
@@ -248,6 +249,21 @@ def _parse_video_request(data: dict[str, Any]) -> dict[str, Any]:
 @jobs_bp.route("/video", methods=["POST"])
 def start_video_compression() -> tuple[Response, int]:
     """Start a video compression task."""
+
+    # Phase 3 moved video encoding into the Tauri shell, which sets
+    # `AME_NATIVE_JOBS=1` on the sidecar it spawns. The route becomes a
+    # tombstone there so a stale client fails loudly instead of opening a
+    # second encode path; the test suite (and a plain Flask run) keeps the
+    # working route until the Python job layer is deleted in PR-C.
+    if os.environ.get("AME_NATIVE_JOBS") == "1":
+        return (
+            {
+                "error": "動画のエンコードはデスクトップアプリの enqueue_video に移行しました。",
+                "migrated_to": "enqueue_video",
+            },
+            410,
+        )
+
     data: dict[str, Any] = request.json or {}
     # Every RequestValidationError raised by the parsers below (including
     # _parse_bool_field) is a client error and is answered with HTTP 400 here;

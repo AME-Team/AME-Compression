@@ -65,6 +65,10 @@ impl BackendState {
             .args(["-m", "backend", "--port", port.as_str(), "--config", config])
             .current_dir(project_root)
             .env("PYTHONUNBUFFERED", "1")
+            // The window encodes video through the native queue now, so the
+            // sidecar must refuse the old route instead of opening a second
+            // path (`jobs.py` answers 410 when this is set).
+            .env("AME_NATIVE_JOBS", "1")
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .creation_flags(CREATE_NO_WINDOW)

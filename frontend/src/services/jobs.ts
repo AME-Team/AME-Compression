@@ -79,7 +79,8 @@ const completedResult = (view: JobView): TaskResult | null => {
 export const mapJobView = (view: JobView): Job => {
   const percent = Math.round((view.progress ?? 0) * 100)
   return {
-    id: String(view.id),
+    // Native ids are prefixed so a merged list can tell the two queues apart.
+    id: `n${view.id}`,
     status: mapStatus(view.state),
     progress: view.state === 'running' ? { percent, eta: 0 } : null,
     result: completedResult(view),
@@ -97,8 +98,11 @@ export const listJobs = async (): Promise<Job[]> => {
 
 /** Asks the native queue to stop a job. */
 export const cancelJob = async (id: string): Promise<void> => {
+  if (!id.startsWith('n')) {
+    throw new Error('このジョブはネイティブキューにありません。')
+  }
   if (!isTauriRuntime()) throw new Error(DESKTOP_ONLY_MESSAGE)
-  await invoke<boolean>('cancel_job', { id: Number(id) })
+  await invoke<boolean>('cancel_job', { id: Number(id.slice(1)) })
 }
 
 /** Queues a video encode in the native path. */
@@ -106,4 +110,30 @@ export const enqueueVideo = async (payload: VideoJobPayload): Promise<string> =>
   if (!isTauriRuntime()) throw new Error(DESKTOP_ONLY_MESSAGE)
   const id = await invoke<number>('enqueue_video', { request: payload })
   return String(id)
+}
+
+/** The probe result the window needs before enqueueing. */
+export interface ProbeInfo {
+  type: 'video' | 'audio'
+  duration: number
+  width: number | null
+  height: number | null
+  fps: number | null
+  bit_rate: number | null
+  bit_depth: number | null
+  pix_fmt: string | null
+  codec_name: string | null
+  size_bytes: number | null
+}
+
+/** Reads the media facts the encoder needs from the native probe. */
+export const probeMedia = async (path: string): Promise<ProbeInfo> => {
+  if (!isTauriRuntime()) throw new Error(DESKTOP_ONLY_MESSAGE)
+  return invoke<ProbeInfo>('probe_media', { path })
+}
+
+/** Asks the shell where the compressed file should be written. */
+export const outputPathFor = async (input: string, container: string): Promise<string> => {
+  if (!isTauriRuntime()) throw new Error(DESKTOP_ONLY_MESSAGE)
+  return invoke<string>('output_path_for', { input, container })
 }

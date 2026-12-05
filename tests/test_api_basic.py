@@ -94,3 +94,10 @@ def test_cancel_task(client: FlaskClient) -> None:
         response = client.delete(f"/api/jobs/{task_id}")
         assert response.status_code == 200
         assert response.get_json()["status"] == "cancelling"
+
+
+def test_video_route_is_gone_in_the_desktop_build(client, monkeypatch):
+    monkeypatch.setenv("AME_NATIVE_JOBS", "1")
+    response = client.post("/api/jobs/video", json={"input_path": "test.mp4"})
+    assert response.status_code == 410
+    assert response.get_json()["migrated_to"] == "enqueue_video"

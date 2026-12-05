@@ -19,7 +19,7 @@ const view = (patch: Partial<JobView>): JobView => ({
 
 test('a running job maps to the progress bar', () => {
   const job = mapJobView(view({}))
-  assert.equal(job.id, '7')
+  assert.equal(job.id, 'n7')
   assert.equal(job.status, 'running')
   assert.equal(job.progress?.percent, 25)
   assert.equal(job.result, null)
@@ -54,4 +54,9 @@ test('an audio job keeps its kind', () => {
 test('the browser build has no native queue', () => {
   assert.equal(isTauriRuntime(), false)
   assert.ok(DESKTOP_ONLY_MESSAGE.includes('デスクトップ'))
+})
+
+test('cancelling a Flask job is refused by the native adapter', async () => {
+  const { cancelJob } = await import('./jobs.ts')
+  await assert.rejects(cancelJob('42'), /ネイティブキューにありません/)
 })

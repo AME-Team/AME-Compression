@@ -72,3 +72,23 @@ pub fn probe_media(path: String) -> Result<ProbeView, String> {
         size_bytes: probe.size_bytes,
     })
 }
+
+/// Returns where an encode should write, next to the input file.
+///
+/// # Errors
+///
+/// Returns a user-facing message when the container is not `mp4` or `mkv`.
+#[tauri::command]
+pub fn output_path_for(input: String, container: String) -> Result<String, String> {
+    if container != "mp4" && container != "mkv" {
+        return Err(format!(
+            "出力コンテナは mp4 か mkv を指定してください（{container} は未対応です）。"
+        ));
+    }
+    let path = ame_core::output::default_output_path(
+        std::path::Path::new(&input),
+        &container,
+        |candidate| candidate.exists(),
+    );
+    Ok(path.to_string_lossy().into_owned())
+}
