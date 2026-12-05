@@ -3,6 +3,7 @@
 pub mod backend;
 pub mod commands;
 pub mod jobs;
+pub mod probe;
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -87,7 +88,8 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             jobs::enqueue_video,
             jobs::cancel_job,
             jobs::list_jobs,
-            jobs::worker_error
+            jobs::worker_error,
+            probe::probe_media
         ])
         .build(tauri::generate_context!())?;
     app.run(|handle, event| {

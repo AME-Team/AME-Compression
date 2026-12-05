@@ -19,6 +19,10 @@ pub struct MediaProbe {
     pub video: Option<VideoStream>,
     /// First audio stream, when the file has one.
     pub audio: Option<AudioStream>,
+    /// Overall bitrate in bits per second, when the container reports one.
+    pub bit_rate: Option<u64>,
+    /// Size of the file in bytes, when the container reports one.
+    pub size_bytes: Option<u64>,
 }
 
 /// First video stream of the file.
@@ -62,6 +66,10 @@ struct Document {
 struct RawFormat {
     /// Duration in seconds, as a decimal string.
     duration: Option<String>,
+    /// Overall bitrate in bits per second, as a decimal string.
+    bit_rate: Option<String>,
+    /// File size in bytes, as a decimal string.
+    size: Option<String>,
 }
 
 /// One stream entry as ffprobe writes it.
@@ -139,7 +147,51 @@ pub fn parse_probe(json: &str) -> Result<MediaProbe, FfmpegError> {
         ),
         video,
         audio,
+        bit_rate: parse_u64_field(
+            document
+                .format
+                .as_ref()
+                .and_then(|format| format.bit_rate.as_deref()),
+        ),
+        size_bytes: parse_u64_field(
+            document
+                .format
+                .as_ref()
+                .and_then(|format| format.size.as_deref()),
+        ),
     })
+}
+
+/// Parses a decimal integer field, treating anything else as absent.
+fn parse_u64_field(text: Option<&str>) -> Option<u64> {
+    text?.trim().parse::<u64>().ok()
+}
+
+/// Derives the colour depth from a pixel format, the way the Python tree does.
+///
+/// The depth only ever appears as a suffix (`yuv420p10le`) or in the `p0xx`
+/// planar formats, so matching the whole tail avoids reading `nv12` as 12-bit.
+#[must_use]
+pub fn bit_depth(pixel_format: &str) -> u8 {
+    let lower = pixel_format.to_ascii_lowercase();
+    for (marker, depth) in [
+        ("16le", 16),
+        ("16be", 16),
+        ("12le", 12),
+        ("12be", 12),
+        ("10le", 10),
+        ("10be", 10),
+    ] {
+        if lower.ends_with(marker) {
+            return depth;
+        }
+    }
+    for (marker, depth) in [("p016", 16), ("p012", 12), ("p010", 10)] {
+        if lower.starts_with(marker) {
+            return depth;
+        }
+    }
+    8
 }
 
 /// Builds the video stream, rejecting a stream without a usable size.
@@ -230,6 +282,38 @@ mod tests {
     }"#;
 
     #[test]
+    fn reads_the_container_bitrate_and_size() {
+        const WITH_FORMAT: &str = r#"{
+            "streams": [],
+            "format": {"duration": "2.5", "bit_rate": "1500000", "size": "468750"}
+        }"#;
+        let probe = parse_probe(WITH_FORMAT).expect("the document parses");
+        assert_eq!(probe.bit_rate, Some(1_500_000));
+        assert_eq!(probe.size_bytes, Some(468_750));
+    }
+
+    #[test]
+    fn a_missing_or_malformed_field_is_absent() {
+        const ODD: &str = r#"{
+            "streams": [],
+            "format": {"duration": "2.5", "bit_rate": "N/A", "size": ""}
+        }"#;
+        let probe = parse_probe(ODD).expect("the document parses");
+        assert_eq!(probe.bit_rate, None);
+        assert_eq!(probe.size_bytes, None);
+    }
+
+    #[test]
+    fn the_colour_depth_comes_from_the_pixel_format() {
+        assert_eq!(super::bit_depth("yuv420p"), 8);
+        assert_eq!(super::bit_depth("yuv420p10le"), 10);
+        assert_eq!(super::bit_depth("yuv422p12be"), 12);
+        assert_eq!(super::bit_depth("nv12"), 8, "nv12 is 8-bit despite the 12");
+        assert_eq!(super::bit_depth("p010le"), 10, "the planar 10-bit format");
+        assert_eq!(super::bit_depth("gray"), 8);
+    }
+
+    #[test]
     fn reads_the_first_video_and_audio_stream() {
         let probe = parse_probe(TYPICAL).expect("the fixture is valid");
 
@@ -269,7 +353,9 @@ mod tests {
             MediaProbe {
                 duration_ms: None,
                 video: None,
-                audio: None
+                audio: None,
+                bit_rate: None,
+                size_bytes: None,
             }
         );
     }

@@ -1,0 +1,74 @@
+//! Media probing for the window.
+//!
+//! The Flask tree exposed the same information through `backend/analyzer.py`;
+//! this module is the Rust replacement so Phase 3 can stop asking the sidecar
+//! for the width, height and duration it needs before enqueueing a job.
+
+use std::time::Duration;
+
+use ame_ffmpeg::ProbeRunner;
+use ame_ffmpeg::probe::bit_depth;
+use serde::Serialize;
+
+/// The parts of a probe the window uses.
+#[derive(Debug, Clone, Serialize)]
+pub struct ProbeView {
+    /// `video` or `audio`, matching the window's `MediaInfo.type`.
+    pub r#type: String,
+    /// Container duration **in seconds**, as the window expects.
+    pub duration: f64,
+    /// Width of the first video stream.
+    pub width: Option<u32>,
+    /// Height of the first video stream.
+    pub height: Option<u32>,
+    /// Average frame rate of the first video stream.
+    pub fps: Option<f64>,
+    /// Overall bitrate in bits per second.
+    pub bit_rate: Option<u64>,
+    /// Colour depth derived from the pixel format.
+    pub bit_depth: Option<u8>,
+    /// Pixel format of the first video stream.
+    pub pix_fmt: Option<String>,
+    /// Codec name of the video stream, or of the audio stream when there is none.
+    pub codec_name: Option<String>,
+    /// Size of the file in bytes.
+    pub size_bytes: Option<u64>,
+}
+
+/// Probes a file with `ffprobe` and returns what the window needs.
+///
+/// # Errors
+///
+/// Returns a user-facing message when `ffprobe` cannot start, times out, or
+/// reports something that cannot be parsed.
+#[tauri::command]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Tauri injects command arguments by value"
+)]
+pub fn probe_media(path: String) -> Result<ProbeView, String> {
+    let runner = ProbeRunner::new("ffprobe");
+    let probe = runner
+        .probe(&path)
+        .map_err(|error| format!("動画の情報を読み取れませんでした（{error}）。"))?;
+    let video = probe.video.as_ref();
+    let audio = probe.audio.as_ref();
+    Ok(ProbeView {
+        r#type: if video.is_some() { "video" } else { "audio" }.to_owned(),
+        // The window works in seconds; handing it milliseconds would make the
+        // target-size bitrate a thousand times too small.
+        duration: probe
+            .duration_ms
+            .map_or(0.0, |millis| Duration::from_millis(millis).as_secs_f64()),
+        width: video.map(|stream| stream.width),
+        height: video.map(|stream| stream.height),
+        fps: video.and_then(|stream| stream.frame_rate),
+        bit_rate: probe.bit_rate,
+        bit_depth: video.and_then(|stream| stream.pixel_format.as_deref().map(bit_depth)),
+        pix_fmt: video.and_then(|stream| stream.pixel_format.clone()),
+        codec_name: video
+            .map(|stream| stream.codec.clone())
+            .or_else(|| audio.map(|stream| stream.codec.clone())),
+        size_bytes: probe.size_bytes,
+    })
+}
