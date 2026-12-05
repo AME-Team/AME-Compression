@@ -173,12 +173,12 @@ impl VideoCommand {
     pub fn two_pass(
         &self,
         source: (u32, u32),
-        video_kbps: u32,
+        video_kbps: BitrateKbps,
         pass_log: &Path,
     ) -> (Vec<OsString>, Vec<OsString>) {
         let mut pass1 = self.base_args(source);
         pass1.extend(
-            self.codec_args(Some(video_kbps))
+            self.codec_args(Some(video_kbps.value()))
                 .into_iter()
                 .map(OsString::from),
         );
@@ -191,7 +191,7 @@ impl VideoCommand {
 
         let mut pass2 = self.base_args(source);
         pass2.extend(
-            self.codec_args(Some(video_kbps))
+            self.codec_args(Some(video_kbps.value()))
                 .into_iter()
                 .map(OsString::from),
         );
@@ -396,8 +396,11 @@ mod tests {
         let mut command =
             VideoCommand::new("ffmpeg.exe", r"C:\in\a.mp4", r"C:\out\a.mp4", audio(192));
         command.preset = 6;
-        let (pass1, pass2) =
-            command.two_pass((1920, 1080), 1_808, &PathBuf::from(r"C:\tmp\passlog"));
+        let (pass1, pass2) = command.two_pass(
+            (1920, 1080),
+            BitrateKbps::from_kbps(1_808),
+            &PathBuf::from(r"C:\tmp\passlog"),
+        );
         (render(&pass1), render(&pass2))
     }
 

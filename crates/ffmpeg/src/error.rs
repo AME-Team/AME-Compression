@@ -19,6 +19,8 @@ pub enum FfmpegError {
     Spawn(String),
     /// The binary ran past its timeout and was killed.
     Timeout(String),
+    /// The binary could not be waited for after it was started.
+    Wait(String),
     /// The binary ran but exited with a failure status.
     Exit {
         /// Process exit code, when the OS reported one.
@@ -42,6 +44,12 @@ impl fmt::Display for FfmpegError {
             }
             Self::Spawn(detail) => {
                 write!(formatter, "実行ファイルを起動できませんでした（{detail}）")
+            }
+            Self::Wait(detail) => {
+                write!(
+                    formatter,
+                    "プロセスの終了を待機できませんでした（{detail}）"
+                )
             }
             Self::Timeout(detail) => {
                 write!(formatter, "処理が時間内に終わりませんでした（{detail}）")

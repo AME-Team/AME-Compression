@@ -6,7 +6,7 @@
 use std::collections::VecDeque;
 
 /// A bounded ring of the last stderr lines.
-#[derive(Debug)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LogTail {
     /// Maximum number of lines kept.
     capacity: usize,

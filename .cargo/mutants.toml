@@ -2,4 +2,7 @@
 #
 # `hide_console` only applies a Windows process-creation flag; no unit test can
 # observe the difference, so its mutant is equivalent rather than missed.
-exclude_re = ["hide_console"]
+# `ChildGuard`'s `Drop` only runs when the guard is abandoned (a panic in the
+# progress callback); a process that is already gone cannot be observed from
+# inside the same test process.
+exclude_re = ["hide_console", "impl Drop for ChildGuard"]
