@@ -231,6 +231,33 @@ impl VideoCommand {
     }
 }
 
+/// Builds the `-af` chain for volume gain and denoise.
+///
+/// Mirrors `backend/video.py:_prepare_audio_args` + `volume.py:
+/// build_audio_filter`: a denoise level of `0.0` means "off", and the noise
+/// reduction is scaled to the `afftdn` range (0.01–97) with two decimals.
+///
+/// `gain_db` is in decibels: the window sends `"auto"` / `"1.5"` /
+/// `"3dB"`, so the caller converts before calling (`parse_volume_gain` in the
+/// Python tree — ported in the shell layer). Both values are rendered with one
+/// decimal because the Python output is the byte-for-byte reference.
+#[must_use]
+pub fn build_audio_filter(gain_db: Option<f32>, denoise_level: Option<f32>) -> Option<String> {
+    let mut filters = Vec::new();
+    if let Some(level) = denoise_level.filter(|level| *level > 0.0) {
+        let reduction = (level * 97.0).max(0.01);
+        filters.push(format!("afftdn=nr={reduction:.2}"));
+    }
+    if let Some(gain) = gain_db {
+        filters.push(format!("volume={gain:.1}dB"));
+    }
+    if filters.is_empty() {
+        None
+    } else {
+        Some(filters.join(","))
+    }
+}
+
 /// Returns the two-pass statistics arguments.
 fn pass_args(pass: u8, pass_log: &Path) -> Vec<String> {
     vec![
@@ -487,6 +514,28 @@ mod tests {
                 "+faststart",
                 r"C:\out\a.mp4",
             ]
+        );
+    }
+
+    #[test]
+    fn a_filter_chain_is_built_like_python() {
+        assert_eq!(super::build_audio_filter(None, None), None);
+        assert_eq!(
+            super::build_audio_filter(None, Some(0.0)),
+            None,
+            "a zero level means no denoise"
+        );
+        assert_eq!(
+            super::build_audio_filter(None, Some(0.5)),
+            Some("afftdn=nr=48.50".to_owned())
+        );
+        assert_eq!(
+            super::build_audio_filter(Some(3.0), None),
+            Some("volume=3.0dB".to_owned())
+        );
+        assert_eq!(
+            super::build_audio_filter(Some(-2.5), Some(0.25)),
+            Some("afftdn=nr=24.25,volume=-2.5dB".to_owned())
         );
     }
 
