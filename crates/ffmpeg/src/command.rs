@@ -299,10 +299,10 @@ fn round_to_tenth(value: f32) -> f32 {
 /// build_audio_filter`: a denoise level of `0.0` means "off", and the noise
 /// reduction is scaled to the `afftdn` range (0.01–97) with two decimals.
 ///
-/// `gain_db` is in decibels: the window sends `"auto"` / `"1.5"` /
-/// `"3dB"`, so the caller converts before calling (`parse_volume_gain` in the
-/// Python tree — ported in the shell layer). Both values are rendered with one
-/// decimal because the Python output is the byte-for-byte reference.
+/// `gain_db` is in decibels: the window sends `"auto"` / `"1.5"` / `"3dB"`, so
+/// the caller converts first with [`parse_volume_gain`]. The gain is rendered
+/// the way `str(float)` renders it — `3.0` keeps one decimal, `3.45` keeps its
+/// own digits — because the Python output is the byte-for-byte reference.
 #[must_use]
 pub fn build_audio_filter(gain_db: Option<f32>, denoise_level: Option<f32>) -> Option<String> {
     let mut filters = Vec::new();
