@@ -13,7 +13,10 @@ use std::time::Duration;
 
 use ame_core::bitrate::BitrateKbps;
 use ame_ffmpeg::encode::command_from_args;
-use ame_ffmpeg::{AudioOptions, CancelToken, EncodeExit, ProgressUpdate, VideoCommand, run_encode};
+use ame_ffmpeg::{
+    AudioOptions, CancelToken, EncodeExit, ProgressUpdate, VideoCommand, VolumeGain,
+    build_audio_filter, parse_volume_gain, run_encode,
+};
 use ame_jobs::runner::{Encode, Job, ProgressSink, run_next};
 use ame_jobs::{JobOutcome, Queue};
 use serde::{Deserialize, Serialize};
@@ -49,6 +52,16 @@ pub struct VideoJobRequest {
     pub audio_enabled: bool,
     /// Audio bitrate in kbps.
     pub audio_bitrate_kbps: u32,
+    /// `"crf"` or `"target_size"`; the latter switches to two passes.
+    pub compression_mode: Option<String>,
+    /// Absolute target size in bytes.
+    pub target_size_bytes: Option<u64>,
+    /// Target size as a percentage of the input.
+    pub target_size_percent: Option<f64>,
+    /// Volume setting exactly as the window sends it (`"auto"`, `"1.5"`, `"3dB"`).
+    pub volume_gain_db: Option<String>,
+    /// Denoise level in `0.0..=1.0`; `0.0` keeps the original audio.
+    pub denoise_level: Option<f32>,
 }
 
 /// Emitted for every progress block the encoder reports.
@@ -103,6 +116,23 @@ impl Encode for FfmpegEncoder {
             return JobOutcome::Failed("ジョブの内容を読み取れませんでした。".to_owned());
         };
 
+        let gain = match request.volume_gain_db.as_deref().map(parse_volume_gain) {
+            None => None,
+            Some(None) => {
+                return JobOutcome::Failed(
+                    "音量の指定を読み取れませんでした。dB（例: 3dB）か乗数（例: 1.5）で指定してください。"
+                        .to_owned(),
+                );
+            }
+            Some(Some(VolumeGain::Auto)) => {
+                return JobOutcome::Failed(
+                    "音量の自動調整はまだ対応していません。dB か乗数を指定してください。"
+                        .to_owned(),
+                );
+            }
+            Some(Some(VolumeGain::Decibels(db) | VolumeGain::Multiplier(db))) => Some(db),
+        };
+
         let mut command = VideoCommand::new(
             &self.ffmpeg,
             &request.input,
@@ -110,7 +140,7 @@ impl Encode for FfmpegEncoder {
             AudioOptions {
                 enabled: request.audio_enabled,
                 bitrate: BitrateKbps::from_kbps(request.audio_bitrate_kbps),
-                filter: None,
+                filter: build_audio_filter(gain, request.denoise_level),
             },
         );
         command.crf = request.crf;
