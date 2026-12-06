@@ -1,6 +1,7 @@
 //! Tauri application shell for `AmeCompression`.
 
-pub mod backend;
+pub mod analysis;
+mod backend;
 pub mod commands;
 pub mod jobs;
 pub mod probe;
@@ -93,7 +94,9 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             jobs::worker_error,
             probe::probe_media,
             probe::output_path_for,
-            probe::analyze_volume
+            probe::analyze_volume,
+            analysis::analyze_quality,
+            analysis::analyze_audio_quality
         ])
         .build(tauri::generate_context!())?;
     app.run(|handle, event| {
