@@ -63,7 +63,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             let slots = settings.max_concurrent;
             let jobs = jobs::AppJobs::new(
                 ffmpeg::tool_path(ffmpeg::FFMPEG),
-                app.handle().clone(),
+                std::sync::Arc::new(app.handle().clone()),
                 slots,
                 settings.deadline,
             );

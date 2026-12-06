@@ -91,8 +91,8 @@ pub struct AudioJobRequest {
 pub struct Mp3Encoder {
     /// The encoder executable.
     pub ffmpeg: PathBuf,
-    /// Window handle used to stream progress events.
-    pub app: AppHandle,
+    /// Where progress and completion events go.
+    pub events: Arc<dyn JobEvents>,
 }
 
 /// Emitted for every progress block the encoder reports.
@@ -113,6 +113,27 @@ pub struct JobFinished {
     pub state: String,
     /// Failure detail, when the job failed.
     pub message: Option<String>,
+}
+
+/// Where an encoder sends what it learns about a job.
+///
+/// The window is only one possible listener: tests substitute a recorder, so
+/// the encoders never need a `Runtime`.
+pub trait JobEvents: Send + Sync + std::fmt::Debug {
+    /// Reports how far an encode has come, as a fraction in `0.0..=1.0`.
+    fn progress(&self, payload: JobProgress);
+    /// Reports that a job reached a terminal state.
+    fn finished(&self, payload: JobFinished);
+}
+
+impl<R: tauri::Runtime> JobEvents for AppHandle<R> {
+    fn progress(&self, payload: JobProgress) {
+        let _sent = self.emit("job-progress", payload);
+    }
+
+    fn finished(&self, payload: JobFinished) {
+        let _sent = self.emit("job-finished", payload);
+    }
 }
 
 /// One row of the job list the window renders.
@@ -192,8 +213,8 @@ impl Drop for OutputReservation {
 pub struct FfmpegEncoder {
     /// The encoder executable (bundled sidecar once Phase 4 lands).
     pub ffmpeg: PathBuf,
-    /// Window handle used to stream progress events.
-    pub app: AppHandle,
+    /// Where progress and completion events go.
+    pub events: Arc<dyn JobEvents>,
     /// Output size and target outcome, keyed by job id.
     pub results: Arc<parking_lot::Mutex<std::collections::HashMap<u64, JobResult>>>,
     /// `video` or `audio` per job; pruned together with `results`.
@@ -201,7 +222,7 @@ pub struct FfmpegEncoder {
 }
 
 /// What the encoder learned about a finished job.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct JobResult {
     /// Size of the produced file, in bytes.
     pub output_bytes: u64,
@@ -387,13 +408,10 @@ impl Encode for FfmpegEncoder {
                     // The queue records what the list renders; the event
                     // carries the same value to the window.
                     progress(value);
-                    let _sent = self.app.emit(
-                        "job-progress",
-                        JobProgress {
-                            id,
-                            fraction: value,
-                        },
-                    );
+                    self.events.progress(JobProgress {
+                        id,
+                        fraction: value,
+                    });
                 }
             };
             run_encode(process, cancel, &mut sink).map_err(|error| error.to_string())
@@ -580,7 +598,7 @@ impl AppJobs {
     #[must_use]
     pub fn new(
         ffmpeg: PathBuf,
-        app: AppHandle,
+        events: Arc<dyn JobEvents>,
         max_concurrent: usize,
         deadline: Option<Duration>,
     ) -> Self {
@@ -590,7 +608,7 @@ impl AppJobs {
             queue: Arc::new(Queue::new(max_concurrent, 32)),
             encoder: Arc::new(FfmpegEncoder {
                 ffmpeg,
-                app,
+                events,
                 results: Arc::clone(&results),
                 kinds: Arc::clone(&kinds),
             }),
@@ -608,10 +626,10 @@ impl AppJobs {
             let queue = Arc::clone(&self.queue);
             let encoder = Arc::clone(&self.encoder);
             let deadline = self.deadline;
-            let app = self.encoder.app.clone();
+            let events = Arc::clone(&self.encoder.events);
             let spawned = thread::Builder::new()
                 .name("ame-encode".to_owned())
-                .spawn(move || worker_loop(&app, &queue, encoder.as_ref(), deadline));
+                .spawn(move || worker_loop(events.as_ref(), &queue, encoder.as_ref(), deadline));
             match spawned {
                 Ok(handle) => self.workers.lock().push(handle),
                 Err(error) => {
@@ -761,11 +779,16 @@ fn describe_state(state: &ame_jobs::JobState) -> String {
 }
 
 /// Pulls jobs until the queue is empty, then waits for more.
-fn worker_loop(app: &AppHandle, queue: &Queue, encoder: &dyn Encode, deadline: Option<Duration>) {
+fn worker_loop(
+    events: &dyn JobEvents,
+    queue: &Queue,
+    encoder: &dyn Encode,
+    deadline: Option<Duration>,
+) {
     loop {
         match tick(queue, encoder, deadline) {
             Some(payload) => {
-                let _sent = app.emit("job-finished", payload);
+                events.finished(payload);
             }
             None => thread::park_timeout(IDLE_POLL),
         }
@@ -862,6 +885,70 @@ pub fn worker_error(state: State<'_, AppJobs>) -> Result<Option<String>, String>
 )]
 pub fn list_jobs(state: State<'_, AppJobs>) -> Result<Vec<JobView>, String> {
     Ok(state.snapshots())
+}
+
+#[cfg(test)]
+mod encoder_tests {
+    use std::collections::HashMap;
+    use std::path::{Path, PathBuf};
+    use std::sync::Arc;
+
+    use super::{FfmpegEncoder, JobEvents, JobFinished, JobProgress, JobResult};
+
+    /// Accepts events so an encoder can be built without a window.
+    #[derive(Debug)]
+    struct SilentEvents;
+
+    impl JobEvents for SilentEvents {
+        fn progress(&self, _payload: JobProgress) {}
+
+        fn finished(&self, _payload: JobFinished) {}
+    }
+
+    /// A path that no other test in this process will use.
+    fn temp_path(name: &str) -> PathBuf {
+        let mut path = std::env::temp_dir();
+        path.push(format!("ame-{name}-{}", std::process::id()));
+        path
+    }
+
+    fn encoder() -> FfmpegEncoder {
+        FfmpegEncoder {
+            ffmpeg: PathBuf::from("ffmpeg"),
+            events: Arc::new(SilentEvents),
+            results: Arc::new(parking_lot::Mutex::new(HashMap::new())),
+            kinds: Arc::new(parking_lot::Mutex::new(HashMap::new())),
+        }
+    }
+
+    #[test]
+    fn a_finished_file_is_recorded_with_its_size() {
+        let path = temp_path("recorded.mkv");
+        std::fs::write(&path, vec![0_u8; 1_234]).expect("the fixture is written");
+        let encoder = encoder();
+
+        encoder.record_result(3, &path, Some(1_300));
+
+        let stored = encoder.results.lock().get(&3).copied();
+        assert_eq!(
+            stored,
+            Some(JobResult {
+                output_bytes: 1_234,
+                target_size_achieved: Some(true),
+            })
+        );
+        let _removed = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn a_missing_output_records_nothing() {
+        let encoder = encoder();
+        let missing = Path::new("no-such-output.mkv");
+
+        encoder.record_result(4, &missing.to_path_buf(), None);
+
+        assert_eq!(encoder.results.lock().len(), 0);
+    }
 }
 
 #[cfg(test)]
