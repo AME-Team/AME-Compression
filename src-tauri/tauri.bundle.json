@@ -4,7 +4,10 @@
     "resources": {
       "binaries/ffmpeg.exe": "ffmpeg.exe",
       "binaries/ffprobe.exe": "ffprobe.exe",
-      "binaries/*.dll": "."
+      "binaries/*.dll": ".",
+      "../LICENSE_FFMPEG.txt": "LICENSE_FFMPEG.txt",
+      "../THIRD_PARTY_LICENSES.md": "THIRD_PARTY_LICENSES.md",
+      "../COPYING.LGPL-2.1.txt": "COPYING.LGPL-2.1.txt"
     }
   }
 }

@@ -1,27 +1,50 @@
 FFmpeg License Notice
 =====================
 
-This distribution contains FFmpeg binaries (ffmpeg and/or ffprobe).
+This application ships FFmpeg binaries (ffmpeg.exe and ffprobe.exe) and the
+libraries they link against.
 
-FFmpeg is licensed under the GNU Lesser General Public License (LGPL) version 2.1
-or later.  The full text of the LGPL is available at:
+Which build this is
+-------------------
 
-    https://www.gnu.org/licenses/lgpl-2.1.html
+These are NOT the binaries published by the FFmpeg project. They are built
+from the FFmpeg n8.1.4 sources by this project, with the configure options in
+`scripts/ffmpeg-minimal.sh` of the source repository:
 
-FFmpeg source code is available from the official website:
+    --disable-gpl --disable-nonfree --disable-everything
+    (plus the decoders, encoders, filters, muxers and parsers the app calls)
 
-    https://ffmpeg.org/
+The build is licensed under the GNU Lesser General Public License, version 2.1
+or later, because GPL-only components (`--enable-gpl`) are not enabled. The
+full license text is in `COPYING.LGPL-2.1.txt`, installed beside this file.
 
-The FFmpeg binaries bundled with this application are unmodified builds obtained
-from the FFmpeg project.  No source code modifications have been made.
+Where the files are
+-------------------
 
-If you would like to obtain the source code for FFmpeg, please visit:
+`ffmpeg.exe`, `ffprobe.exe` and their DLLs sit in the same directory as
+`ame-compression.exe`; there is no `bin/` subdirectory. To replace them with
+another LGPL build, put your `ffmpeg.exe` and `ffprobe.exe` in that same
+directory and delete the DLLs that came with this install.
 
-    https://ffmpeg.org/download.html
+Corresponding source
+--------------------
 
-For compliance with the LGPL license, you have the right to replace the bundled
-FFmpeg binaries with your own compiled versions.  To do so, replace the files
-located in the ``bin/`` directory next to the application executable.
+LGPL section 6 requires the corresponding source to be available. The
+corresponding source for the FFmpeg part is:
+
+  - FFmpeg n8.1.4: https://ffmpeg.org/download.html
+  - build configuration: `scripts/ffmpeg-minimal.sh` in
+    https://github.com/AME-Team/AME-Compression
+
+The libraries linked into this build, with their own licenses and sources, are
+listed in `THIRD_PARTY_LICENSES.md`.
+
+Warranty
+--------
+
+FFmpeg is distributed WITHOUT ANY WARRANTY; without even the implied warranty
+of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU Lesser
+General Public License for details.
 
 This application itself (AmeCompression) is licensed under the MIT License and
 is a separate work from FFmpeg.
