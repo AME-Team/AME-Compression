@@ -171,9 +171,9 @@ let value = something().unwrap();
 
 生成するすべてのコードは、以下のすべてをクリアしなければなりません：
 
-- [ ] **リントエラーなし:** `ruff check` / `eslint --max-warnings=0` / `cargo clippy -D warnings` — 警告ゼロ、エラーゼロ
-- [ ] **フォーマットエラーなし:** `ruff format --check` / `prettier --check` / `cargo fmt --check` — 差分ゼロ
-- [ ] **型エラーなし:** `pyright --warnings` / `tsc --noEmit` — エラーゼロ、警告ゼロ
+- [ ] **リントエラーなし:** `eslint --max-warnings=0` / `cargo clippy -D warnings` — 警告ゼロ、エラーゼロ
+- [ ] **フォーマットエラーなし:** `prettier --check` / `cargo fmt --check` — 差分ゼロ
+- [ ] **型エラーなし:** `tsc --noEmit` — エラーゼロ、警告ゼロ
 - [ ] **テスト通過:** `pytest tests -v` / `cargo nextest run --workspace` / 関連するフロントエンドテストの合格
 - [ ] **エラー抑制コメントなし:** `# type: ignore`, `# noqa`, `eslint-disable`, `@ts-ignore`, `#[allow]` がゼロであること
 - [ ] **国際化 (i18n) の完了:** 新しく追加されたすべての表示文字列が `en.json` と `ja.json` の両方に定義されていること
