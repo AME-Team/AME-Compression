@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use tauri::window::Color;
-use tauri::{AppHandle, Manager, Theme, WebviewWindow};
+use tauri::{AppHandle, Theme, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_notification::NotificationExt;
 

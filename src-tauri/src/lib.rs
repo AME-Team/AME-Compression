@@ -43,7 +43,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         .plugin(tauri_plugin_notification::init())
         .setup(|app| {
             let root = project_root()?;
-            if !app.manage(AppPaths { root: root.clone() }) {
+            if !app.manage(AppPaths { root }) {
                 return Err(std::io::Error::other("AppPaths was already managed").into());
             }
             // Phase 2 wiring: the queue and its workers are ready, but the
