@@ -309,10 +309,6 @@ impl FfmpegEncoder {
     }
 
     /// Keeps the result map bounded, mirroring the queue's history limit.
-    #[expect(
-        clippy::significant_drop_tightening,
-        reason = "the prune must decide and remove under one lock"
-    )]
     fn prune_results(&self) {
         const KEEP: usize = 32;
         // One guard at a time: the ids to drop come from `results`, and `kinds`
@@ -733,10 +729,11 @@ fn prune_oldest<T>(entries: &mut std::collections::HashMap<u64, T>, keep: usize)
 
 /// `%APPDATA%\AmeCompression\settings.json`, or `~/.config/...` without it.
 fn settings_path(appdata: Option<PathBuf>, home: Option<PathBuf>) -> Option<PathBuf> {
-    let base = appdata.or_else(|| home.map(|home| home.join(".config")))?;
+    let base = appdata.or_else(|| home.map(|base| base.join(".config")))?;
     Some(base.join("AmeCompression").join("settings.json"))
 }
 
+/// The last line of the encoder log that says something, for the failure card.
 fn last_meaningful_line(log: &ame_ffmpeg::LogTail) -> String {
     log.joined()
         .lines()
@@ -889,11 +886,11 @@ mod job_helpers_tests {
     fn pruning_leaves_a_short_map_alone() {
         let mut entries: HashMap<u64, u8> = (0..32).map(|id| (id, 0)).collect();
 
-        assert!(prune_oldest(&mut entries, 32).is_empty());
+        assert_eq!(prune_oldest(&mut entries, 32).len(), 0);
         assert_eq!(entries.len(), 32);
         let mut empty: HashMap<u64, u8> = HashMap::new();
-        assert!(prune_oldest(&mut empty, 0).is_empty());
-        assert!(empty.is_empty());
+        assert_eq!(prune_oldest(&mut empty, 0).len(), 0);
+        assert_eq!(empty.len(), 0);
     }
 
     #[test]
