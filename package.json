@@ -19,7 +19,7 @@
     "tauri": "tauri"
   },
   "devDependencies": {
-    "@commitlint/cli": "^21.2.4",
+    "@commitlint/cli": "^21.3.0",
     "@commitlint/config-conventional": "^21.1.0",
     "@tauri-apps/cli": "^2.13.0",
     "markdownlint-cli2": "^0.24.2",
