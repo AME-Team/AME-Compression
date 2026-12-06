@@ -332,14 +332,21 @@ fn pass_args(pass: u8, pass_log: &Path) -> Vec<String> {
 /// Only MP4 gets `+faststart`, which moves the index to the front so the
 /// comparison slider can start playback before the file is fully read.
 fn container_args(output: &Path) -> Vec<String> {
-    let is_mp4 = output
-        .extension()
-        .is_some_and(|extension| extension.eq_ignore_ascii_case("mp4"));
-    if is_mp4 {
-        vec!["-movflags".to_owned(), "+faststart".to_owned()]
-    } else {
-        Vec::new()
+    use std::ffi::OsStr;
+
+    let extension = output.extension().unwrap_or_else(|| OsStr::new(""));
+    if extension.eq_ignore_ascii_case("mp4") || extension.eq_ignore_ascii_case("mov") {
+        return vec![
+            "-movflags".to_owned(),
+            "+faststart".to_owned(),
+            // These containers hold text subtitles only in a different codec, so
+            // carrying the stream over would need an encoder the bundle does not
+            // ship. Drop them, as the single pass always did.
+            "-sn".to_owned(),
+        ];
     }
+    // `copy` needs no encoder and is a no-op when the input has no subtitles.
+    vec!["-c:s".to_owned(), "copy".to_owned()]
 }
 
 #[cfg(test)]
@@ -403,6 +410,7 @@ mod tests {
                 "128k",
                 "-movflags",
                 "+faststart",
+                "-sn",
                 r"C:\out\clip.mp4",
             ]
         );
@@ -450,6 +458,8 @@ mod tests {
                 "-pix_fmt",
                 "yuv420p10le",
                 "-an",
+                "-c:s",
+                "copy",
                 r"C:\out\clip.mkv",
             ]
         );
@@ -486,6 +496,7 @@ mod tests {
                 "192k",
                 "-movflags",
                 "+faststart",
+                "-sn",
                 "out.mp4",
             ]
         );
@@ -569,6 +580,7 @@ mod tests {
                 "192k",
                 "-movflags",
                 "+faststart",
+                "-sn",
                 r"C:\out\a.mp4",
             ]
         );
