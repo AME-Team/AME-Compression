@@ -13,7 +13,6 @@ import CommandPalette from './components/CommandPalette'
 import { useJobs } from './hooks/useJobs'
 import { api, initializeApi } from './services/api'
 import { loadNativeSettings } from './services/settings'
-import {} from './services/desktop'
 import {
   useTheme,
   useAccentColor,
