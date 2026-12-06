@@ -61,8 +61,11 @@ pub struct AudioQualityView {
 
 /// Probes a file with `ffprobe`.
 fn probe(path: &Path) -> Result<MediaProbe, String> {
+    let text = path
+        .to_str()
+        .ok_or_else(|| "ファイルのパスを読み取れませんでした。".to_owned())?;
     ProbeRunner::new("ffprobe")
-        .probe(path)
+        .probe(text)
         .map_err(|error| format!("ファイルの情報を読み取れませんでした（{error}）。"))
 }
 
@@ -127,7 +130,7 @@ pub fn analyze_quality(path: String) -> Result<QualityView, String> {
             metadata,
         });
     };
-    let fps = video.fps.unwrap_or(30.0);
+    let fps = video.frame_rate.unwrap_or(30.0);
     let bpp = bits_per_pixel(video.width, video.height, fps, bit_rate);
     let crf = recommended_crf(bpp);
     let denoise = recommend_denoise(bpp);
