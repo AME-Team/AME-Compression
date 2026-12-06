@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core'
 
-import type { Job, JobStatus, MediaInfo, TaskResult } from '../types'
+import type { Job, JobStatus, MediaInfo, QualityAnalysisResult, TaskResult } from '../types'
 
 /** Shape returned by the `list_jobs` command. */
 export interface JobView {
@@ -181,4 +181,20 @@ export const toMediaInfo = (info: ProbeInfo): MediaInfo => {
   if (info.codec_name !== null) media.codec_name = info.codec_name
   if (info.size_bytes !== null) media.size_bytes = info.size_bytes
   return media
+}
+
+/**
+ * Asks the desktop backend for recommended settings.
+ *
+ * Audio and video go to different commands, and both answers are shaped like
+ * the Flask route so the view does not branch on the backend.
+ */
+export async function analyzeSettings(
+  path: string,
+  kind: 'video' | 'audio',
+): Promise<QualityAnalysisResult> {
+  if (!isTauriRuntime()) throw new Error(DESKTOP_ONLY_MESSAGE)
+  const command = kind === 'audio' ? 'analyze_audio_quality' : 'analyze_quality'
+  const result = await invoke<QualityAnalysisResult>(command, { path })
+  return { ...result, path, media_type: kind }
 }
