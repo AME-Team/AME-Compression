@@ -140,7 +140,7 @@ pub struct JobView {
 
 /// The filter maps the level onto `afftdn`'s noise floor as `0.0..=1.0 * 97`,
 /// so anything outside that range is a caller mistake worth naming rather than
-/// letting FFmpeg fail with `Result too large`.
+/// letting `FFmpeg` fail with `Result too large`.
 fn validate_denoise_level(level: Option<f32>) -> Result<(), String> {
     match level {
         Some(value) if !(0.0..=1.0).contains(&value) => {
