@@ -162,23 +162,7 @@ fn resolve_gain(raw: Option<&str>, input: &std::path::Path) -> Result<Option<f32
     reason = "a volume gain is a small number of decibels, far inside f32"
 )]
 fn measure_gain(input: &std::path::Path) -> Option<f32> {
-    let args: Vec<std::ffi::OsString> = vec![
-        std::ffi::OsString::from("ffmpeg"),
-        std::ffi::OsString::from("-i"),
-        input.as_os_str().to_owned(),
-        std::ffi::OsString::from("-vn"),
-        std::ffi::OsString::from("-sn"),
-        std::ffi::OsString::from("-dn"),
-        std::ffi::OsString::from("-af"),
-        std::ffi::OsString::from("volumedetect"),
-        std::ffi::OsString::from("-f"),
-        std::ffi::OsString::from("null"),
-        std::ffi::OsString::from("-"),
-    ];
-    let process = command_from_args(&args)?;
-    let cancel = CancelToken::new();
-    let outcome = run_encode(process, &cancel, &mut |_update| {}).ok()?;
-    let levels = ame_ffmpeg::parse_volumedetect(&outcome.log.joined())?;
+    let levels = crate::probe::measure_levels(input)?;
     Some(ame_core::volume::recommended_gain(levels.mean_db, levels.max_db) as f32)
 }
 

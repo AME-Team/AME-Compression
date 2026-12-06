@@ -187,30 +187,34 @@ pub struct VolumeView {
     clippy::needless_pass_by_value,
     reason = "Tauri injects command arguments by value"
 )]
-pub fn analyze_volume(path: String) -> Result<VolumeView, String> {
-    let args: Vec<std::ffi::OsString> = [
-        "ffmpeg",
-        "-i",
-        path.as_str(),
-        "-vn",
-        "-sn",
-        "-dn",
-        "-af",
-        "volumedetect",
-        "-f",
-        "null",
-        "-",
-    ]
-    .into_iter()
-    .map(std::ffi::OsString::from)
-    .collect();
-    let Some(process) = ame_ffmpeg::encode::command_from_args(&args) else {
-        return Err("FFmpeg の起動引数を組み立てられませんでした。".to_owned());
-    };
+/// Measures a file's levels with `volumedetect`.
+///
+/// Both the analysis command and the automatic volume gain go through this
+/// function, so the number the window shows and the number applied to an
+/// encode cannot drift apart.
+#[must_use]
+pub(crate) fn measure_levels(input: &std::path::Path) -> Option<ame_ffmpeg::VolumeLevels> {
+    let args: Vec<std::ffi::OsString> = vec![
+        std::ffi::OsString::from("ffmpeg"),
+        std::ffi::OsString::from("-i"),
+        input.as_os_str().to_owned(),
+        std::ffi::OsString::from("-vn"),
+        std::ffi::OsString::from("-sn"),
+        std::ffi::OsString::from("-dn"),
+        std::ffi::OsString::from("-af"),
+        std::ffi::OsString::from("volumedetect"),
+        std::ffi::OsString::from("-f"),
+        std::ffi::OsString::from("null"),
+        std::ffi::OsString::from("-"),
+    ];
+    let process = ame_ffmpeg::encode::command_from_args(&args)?;
     let cancel = ame_ffmpeg::CancelToken::new();
-    let outcome = ame_ffmpeg::run_encode(process, &cancel, &mut |_update| {})
-        .map_err(|error| format!("音量を解析できませんでした（{error}）。"))?;
-    let levels = ame_ffmpeg::parse_volumedetect(&outcome.log.joined())
+    let outcome = ame_ffmpeg::run_encode(process, &cancel, &mut |_update| {}).ok()?;
+    ame_ffmpeg::parse_volumedetect(&outcome.log.joined())
+}
+
+pub fn analyze_volume(path: String) -> Result<VolumeView, String> {
+    let levels = measure_levels(std::path::Path::new(&path))
         .ok_or_else(|| "音量を解析できませんでした（測定値が出力されませんでした）。".to_owned())?;
     Ok(VolumeView {
         mean_db: levels.mean_db,
