@@ -54,10 +54,37 @@ jobs:
           npm ci
           npm ci --prefix frontend
 
+      # The installer ships FFmpeg beside the app; the resolver in
+      # src-tauri/src/ffmpeg.rs finds it through the resource directory.
+      # BtbN's LGPL build has no --enable-gpl components (no x264/x265) and
+      # still carries libsvtav1, which the encoder commands require.
+      - name: Fetch FFmpeg for bundling
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $zip = Join-Path $env:RUNNER_TEMP 'ffmpeg.zip'
+          # Pinned tag: 'latest' is a moving ref and SVT-AV1 versions change
+          # the output size by double digits.
+          $url = 'https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-12-05-12-43/ffmpeg-n8.1.4-3-gdda796fddf-win64-lgpl-8.1.zip'
+          $expected = 'f4cc5ac77813c3979563b7416f808f2b4cc55236cb969d5a535ab8d787ef79fc'
+          Invoke-WebRequest -Uri $url -OutFile $zip
+          $actual = (Get-FileHash -Algorithm SHA256 -Path $zip).Hash.ToLower()
+          if ($actual -ne $expected) {
+            throw "FFmpeg archive checksum mismatch: $actual"
+          }
+          Expand-Archive -Path $zip -DestinationPath $env:RUNNER_TEMP -Force
+          New-Item -ItemType Directory -Force -Path src-tauri/binaries | Out-Null
+          Get-ChildItem $env:RUNNER_TEMP -Recurse -Filter ffmpeg.exe |
+            Select-Object -First 1 |
+            Copy-Item -Destination src-tauri/binaries/ffmpeg.exe
+          Get-ChildItem $env:RUNNER_TEMP -Recurse -Filter ffprobe.exe |
+            Select-Object -First 1 |
+            Copy-Item -Destination src-tauri/binaries/ffprobe.exe
+
       # `beforeBuildCommand` in tauri.conf.json builds the frontend, so this
       # step also produces the assets the webview embeds.
       - name: Build the installers
-        run: npm run tauri build
+        run: npm run tauri build -- --config src-tauri/tauri.bundle.json
 
       - name: Upload the installers
         uses: actions/upload-artifact@v7

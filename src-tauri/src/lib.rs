@@ -2,6 +2,7 @@
 
 pub mod analysis;
 pub mod commands;
+pub mod ffmpeg;
 pub mod jobs;
 pub mod probe;
 pub mod settings;
@@ -43,6 +44,9 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         .plugin(tauri_plugin_notification::init())
         .setup(|app| {
             let root = project_root()?;
+            if let Ok(resources) = app.path().resource_dir() {
+                ffmpeg::remember_resource_dir(resources);
+            }
             if !app.manage(AppPaths { root }) {
                 return Err(std::io::Error::other("AppPaths was already managed").into());
             }
@@ -58,7 +62,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
                 });
             let slots = settings.max_concurrent;
             let jobs = jobs::AppJobs::new(
-                PathBuf::from("ffmpeg"),
+                ffmpeg::tool_path(ffmpeg::FFMPEG),
                 app.handle().clone(),
                 slots,
                 settings.deadline,

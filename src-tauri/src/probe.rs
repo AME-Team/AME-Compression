@@ -72,7 +72,7 @@ pub fn release_output_path(path: &Path) {
     reason = "Tauri injects command arguments by value"
 )]
 pub fn probe_media(path: String) -> Result<ProbeView, String> {
-    let runner = ProbeRunner::new("ffprobe");
+    let runner = ProbeRunner::new(&crate::ffmpeg::tool_command(crate::ffmpeg::FFPROBE));
     let probe = runner
         .probe(&path)
         .map_err(|error| format!("動画の情報を読み取れませんでした（{error}）。"))?;
@@ -185,7 +185,7 @@ pub struct VolumeView {
 #[must_use]
 pub(crate) fn measure_levels(input: &Path) -> Option<VolumeLevels> {
     let args: Vec<std::ffi::OsString> = vec![
-        std::ffi::OsString::from("ffmpeg"),
+        std::ffi::OsString::from(crate::ffmpeg::tool_command(crate::ffmpeg::FFMPEG)),
         std::ffi::OsString::from("-i"),
         input.as_os_str().to_owned(),
         std::ffi::OsString::from("-vn"),
