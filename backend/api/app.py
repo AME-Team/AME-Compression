@@ -36,7 +36,6 @@ def create_app(config_name: str | dict[str, Any] = "dev") -> Flask:
 
     CORS(app, resources={r"/api/*": {"origins": ALLOWED_ORIGINS}})
 
-
     app.register_blueprint(media_bp, url_prefix="/api/media")
     app.register_blueprint(settings_bp, url_prefix="/api/settings")
 
