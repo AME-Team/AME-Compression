@@ -81,6 +81,38 @@ jobs:
           Copy-Item (Join-Path $bin.FullName '*.exe') src-tauri/binaries/
           Copy-Item (Join-Path $bin.FullName '*.dll') src-tauri/binaries/
 
+      # A build that cannot encode AV1 would ship a broken installer, so the
+      # capabilities the encoder commands rely on are asserted here rather
+      # than discovered by a user.
+      - name: Assert FFmpeg capabilities
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ffmpeg = 'src-tauri/binaries/ffmpeg.exe'
+          $ffprobe = 'src-tauri/binaries/ffprobe.exe'
+          function Assert-Has([string]$list, [string]$needle, [string]$label) {
+            if (-not ($list | Select-String -SimpleMatch $needle)) {
+              throw "$label is missing: $needle"
+            }
+          }
+          $encoders = & $ffmpeg -hide_banner -encoders 2>&1 | Out-String
+          foreach ($codec in @('libsvtav1', 'libmp3lame', ' aac ', ' pcm_s16le')) {
+            Assert-Has $encoders $codec 'encoder'
+          }
+          $filters = & $ffmpeg -hide_banner -filters 2>&1 | Out-String
+          foreach ($filter in @('volumedetect', 'afftdn', 'volume', 'scale', 'crop', 'aresample')) {
+            Assert-Has $filters $filter 'filter'
+          }
+          $muxers = & $ffmpeg -hide_banner -muxers 2>&1 | Out-String
+          foreach ($muxer in @(' mp4', 'matroska', ' mp3', ' ipod')) {
+            Assert-Has $muxers $muxer 'muxer'
+          }
+          $version = (& $ffmpeg -hide_banner -version | Out-String)
+          if ($version -match '--enable-gpl') {
+            throw 'the bundled FFmpeg is a GPL build'
+          }
+          & $ffprobe -hide_banner -version | Out-Null
+
       # `beforeBuildCommand` in tauri.conf.json builds the frontend, so this
       # step also produces the assets the webview embeds.
       - name: Build the installers
