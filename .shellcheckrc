@@ -9,7 +9,7 @@
 # `source` statements), NOT for stylistic preferences.
 # =============================================================================
 
-enable-all: true
+enable=all
 
 disable:
   # These are shellcheck's own limitations, not stylistic preferences:
