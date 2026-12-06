@@ -35,7 +35,7 @@
 | サイドバー背景     | `rgba(12, 12, 12, 0.9)` + blur | `#ffffff`             |
 | 入力欄背景         | `rgba(255, 255, 255, 0.04)`    | `#f9fafb`             |
 | ドロップダウン背景 | `#1a1a1a`                      | `#ffffff`             |
-| Electron 背景      | `#111827`                      | `#f9fafb`             |
+| アプリ背景         | `#111827`                      | `#f9fafb`             |
 
 ### 2.3 ボーダーカラー
 
@@ -175,7 +175,7 @@ letter-spacing: 0.18px;
 1. バックエンドは `appearance_mode`（`'light'` | `'dark'` | `'system'`）を `backend/settings.py` で永続化
 2. フロントエンド起動時（`App.tsx`）、設定を取得し `document.documentElement.setAttribute('data-theme', ...)` で適用
 3. `'system'` 選択時は `window.matchMedia('(prefers-color-scheme: dark)')` で実際のテーマを解決
-4. ElectronメインプロセスはIPC経由で背景色を同期（`setThemeColor`）
+4. Tauriのコマンド経由で背景色を同期（`set_theme_color`）
    - ダーク： `#111827`
    - ライト： `#f9fafb`
 
@@ -250,7 +250,7 @@ backdrop-filter: blur(24px);
 | ------------------------------ | -------------------------------------------------------- |
 | `frontend/src/assets/logo.svg` | アプリロゴ。青（`#2563EB`）の角丸四角 + 白の幾何学図形   |
 | `frontend/public/favicon.svg`  | ロゴと同一                                               |
-| `frontend/public/icon.png`     | Electron ウィンドウ用アプリアイコン                      |
+| `frontend/public/icon.png`     | ウィンドウ用アプリアイコン                               |
 | `frontend/public/icons.svg`    | ソーシャル/リンクアイコン（Bluesky, Discord, GitHub 等） |
 
 ---
