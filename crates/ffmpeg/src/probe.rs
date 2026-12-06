@@ -137,12 +137,13 @@ pub fn parse_probe(json: &str) -> Result<MediaProbe, FfmpegError> {
     let document: Document =
         serde_json::from_str(json).map_err(|error| FfmpegError::Probe(error.to_string()))?;
 
-    let video = document
+    // One lookup feeds both the stream and its duration, so the "is this the
+    // real video stream" rule exists in a single place.
+    let video_entry = document
         .streams
         .iter()
-        .find(|stream| stream.codec_type.as_deref() == Some("video") && !stream.is_cover_art())
-        .map(video_stream)
-        .transpose()?;
+        .find(|stream| stream.codec_type.as_deref() == Some("video") && !stream.is_cover_art());
+    let video = video_entry.map(video_stream).transpose()?;
     let audio = document
         .streams
         .iter()
@@ -327,6 +328,38 @@ mod tests {
         assert_eq!(audio.sample_rate, Some(44_100));
         assert_eq!(audio.channels, Some(1));
         assert_eq!(audio.bit_rate, Some(69_426));
+    }
+
+    #[test]
+    fn the_video_stream_duration_wins_over_the_container() {
+        const MIXED: &str = r#"{
+            "streams": [
+                {"codec_type": "video", "codec_name": "h264", "width": 320, "height": 240,
+                 "duration": "5.933333"}
+            ],
+            "format": {"duration": "6.500000"}
+        }"#;
+        let probe = parse_probe(MIXED).expect("the document parses");
+        assert_eq!(probe.duration_ms, Some(5_933));
+    }
+
+    #[test]
+    fn a_cover_art_stream_is_not_the_video() {
+        const ART: &str = r#"{
+            "streams": [
+                {"codec_type": "video", "codec_name": "png", "width": 300, "height": 300,
+                 "disposition": {"attached_pic": 1}, "duration": "9.0"},
+                {"codec_type": "audio", "codec_name": "mp3", "sample_rate": "44100"}
+            ],
+            "format": {"duration": "3.0"}
+        }"#;
+        let probe = parse_probe(ART).expect("the document parses");
+        assert!(probe.video.is_none(), "cover art is not a video stream");
+        assert_eq!(
+            probe.duration_ms,
+            Some(3_000),
+            "the container duration is used instead"
+        );
     }
 
     #[test]
