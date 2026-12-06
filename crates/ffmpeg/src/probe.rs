@@ -38,6 +38,8 @@ pub struct VideoStream {
     pub pixel_format: Option<String>,
     /// Average frame rate in frames per second, when the stream reports one.
     pub frame_rate: Option<f64>,
+    /// Profile name `ffprobe` reported, e.g. `High` or `Constrained Baseline`.
+    pub profile: Option<String>,
 }
 
 /// First audio stream of the file.
@@ -49,6 +51,8 @@ pub struct AudioStream {
     pub sample_rate: Option<u32>,
     /// Channel count.
     pub channels: Option<u8>,
+    /// Stream bitrate in bits per second, when the stream reports one.
+    pub bit_rate: Option<u64>,
 }
 
 /// The parts of the ffprobe document this crate reads.
@@ -85,6 +89,10 @@ struct RawStream {
     height: Option<u32>,
     /// Pixel format, video only.
     pix_fmt: Option<String>,
+    /// Profile name, video only.
+    profile: Option<String>,
+    /// Stream bitrate, as a decimal string.
+    bit_rate: Option<String>,
     /// Rational average frame rate, e.g. `30000/1001`.
     avg_frame_rate: Option<String>,
     /// Rational base frame rate, used when the average is unusable.
@@ -220,6 +228,7 @@ fn video_stream(raw: &RawStream) -> Result<VideoStream, FfmpegError> {
             .as_deref()
             .and_then(parse_frame_rate)
             .or_else(|| raw.r_frame_rate.as_deref().and_then(parse_frame_rate)),
+        profile: raw.profile.clone(),
     })
 }
 
@@ -240,6 +249,7 @@ fn audio_stream(raw: &RawStream) -> Result<AudioStream, FfmpegError> {
         codec,
         sample_rate,
         channels: raw.channels,
+        bit_rate: parse_u64_field(raw.bit_rate.as_deref()),
     })
 }
 
@@ -280,6 +290,26 @@ mod tests {
         ],
         "format": {"duration": "12.345678"}
     }"#;
+
+    #[test]
+    fn reads_the_profile_and_the_audio_bitrate() {
+        const DETAIL: &str = r#"{
+            "streams": [
+                {"codec_type": "video", "codec_name": "h264", "width": 320, "height": 240,
+                 "pix_fmt": "yuv420p", "profile": "Constrained Baseline"},
+                {"codec_type": "audio", "codec_name": "aac", "sample_rate": "44100",
+                 "channels": 1, "bit_rate": "69426"}
+            ],
+            "format": {"duration": "3.0"}
+        }"#;
+        let probe = parse_probe(DETAIL).expect("the document parses");
+        let video = probe.video.expect("a video stream");
+        assert_eq!(video.profile.as_deref(), Some("Constrained Baseline"));
+        let audio = probe.audio.expect("an audio stream");
+        assert_eq!(audio.sample_rate, Some(44_100));
+        assert_eq!(audio.channels, Some(1));
+        assert_eq!(audio.bit_rate, Some(69_426));
+    }
 
     #[test]
     fn reads_the_container_bitrate_and_size() {

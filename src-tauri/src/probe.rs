@@ -32,6 +32,14 @@ pub struct ProbeView {
     pub pix_fmt: Option<String>,
     /// Codec name of the video stream, or of the audio stream when there is none.
     pub codec_name: Option<String>,
+    /// Profile of the video stream, e.g. `High`.
+    pub profile: Option<String>,
+    /// True when `bit_rate` was derived from the file size rather than read.
+    pub bit_rate_estimated: bool,
+    /// Sample rate of the first audio stream.
+    pub sample_rate: Option<u32>,
+    /// Channel count of the first audio stream.
+    pub channels: Option<u8>,
     /// Size of the file in bytes.
     pub size_bytes: Option<u64>,
 }
@@ -79,12 +87,20 @@ pub fn probe_media(path: String) -> Result<ProbeView, String> {
         width: video.map(|stream| stream.width),
         height: video.map(|stream| stream.height),
         fps: video.and_then(|stream| stream.frame_rate),
-        bit_rate: probe.bit_rate,
+        bit_rate: probe
+            .bit_rate
+            .or_else(|| audio.and_then(|stream| stream.bit_rate)),
         bit_depth: video.and_then(|stream| stream.pixel_format.as_deref().map(bit_depth)),
         pix_fmt: video.and_then(|stream| stream.pixel_format.clone()),
         codec_name: video
             .map(|stream| stream.codec.clone())
             .or_else(|| audio.map(|stream| stream.codec.clone())),
+        profile: video.and_then(|stream| stream.profile.clone()),
+        // The window shows a note when this is true; the Rust probe never
+        // estimates, so it stays false until a fallback exists.
+        bit_rate_estimated: false,
+        sample_rate: audio.and_then(|stream| stream.sample_rate),
+        channels: audio.and_then(|stream| stream.channels),
         size_bytes: probe.size_bytes,
     })
 }

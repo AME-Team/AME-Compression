@@ -349,38 +349,47 @@ def get_detailed_media_info(
         return None
 
 
-def _parse_audio_csv_output(output: str) -> dict[str, Any]:
-    """Parse ffprobe CSV output for audio info."""
-    duration = None
-    bitrate = None
-    sample_rate = None
-    channels = None
+def _parse_audio_probe_output(output: str) -> dict[str, Any]:
+    """Parse ffprobe JSON output for audio info.
 
-    lines = output.strip().split("\n")
-    for line in lines:
-        parts = line.split(",")
-        if len(parts) >= 4:
-            # Stream info: bit_rate, sample_rate, channels, duration
-            with contextlib.suppress(ValueError):
-                if parts[0]:
-                    bitrate = int(parts[0])
-                if parts[1]:
-                    sample_rate = int(parts[1])
-                if parts[2]:
-                    channels = int(parts[2])
-                if parts[3]:
-                    duration = float(parts[3])
-        elif len(parts) == 1 and parts[0]:
-            # Format duration (fallback)
-            with contextlib.suppress(ValueError):
-                duration = float(parts[0])
-
-    return {
-        "duration": duration,
-        "bitrate": bitrate,
-        "sample_rate": sample_rate,
-        "channels": channels,
+    The CSV form reports the columns in ffprobe's own order rather than the
+    requested one, which swapped sample_rate, channels and bitrate (#326).
+    """
+    info: dict[str, Any] = {
+        "duration": None,
+        "bitrate": None,
+        "sample_rate": None,
+        "channels": None,
     }
+    try:
+        document = json.loads(output)
+    except json.JSONDecodeError:
+        return info
+
+    streams = document.get("streams") or []
+    if streams:
+        stream = streams[0]
+        for key, field in (
+            ("bitrate", "bit_rate"),
+            ("sample_rate", "sample_rate"),
+            ("channels", "channels"),
+        ):
+            value = stream.get(field)
+            if value not in (None, ""):
+                with contextlib.suppress(TypeError, ValueError):
+                    info[key] = int(value)
+        duration = stream.get("duration")
+        if duration not in (None, ""):
+            with contextlib.suppress(TypeError, ValueError):
+                info["duration"] = float(duration)
+
+    if info["duration"] is None:
+        container = document.get("format") or {}
+        format_duration = container.get("duration")
+        if format_duration not in (None, ""):
+            with contextlib.suppress(TypeError, ValueError):
+                info["duration"] = float(str(format_duration))
+    return info
 
 
 def get_audio_info(audio_path: str | Path, ffprobe_path: str = "ffprobe") -> dict[str, Any]:
@@ -404,7 +413,7 @@ def get_audio_info(audio_path: str | Path, ffprobe_path: str = "ffprobe") -> dic
         "-show_entries",
         "format=duration",
         "-of",
-        "csv=p=0",
+        "json",
         str(audio_path),
     ]
 
@@ -424,7 +433,7 @@ def get_audio_info(audio_path: str | Path, ffprobe_path: str = "ffprobe") -> dic
             errors="replace",
             check=True,
         )
-        info = _parse_audio_csv_output(result.stdout)
+        info = _parse_audio_probe_output(result.stdout)
     except (subprocess.CalledProcessError, FileNotFoundError) as e:
         print(f"Error getting audio info: {e}")
 
@@ -684,7 +693,7 @@ def get_audio_info_safe(
         "-show_entries",
         "format=duration",
         "-of",
-        "csv=p=0",
+        "json",
         str(audio_path),
     ]
 
@@ -704,7 +713,7 @@ def get_audio_info_safe(
             errors="replace",
             check=True,
         )
-        info = _parse_audio_csv_output(result.stdout)
+        info = _parse_audio_probe_output(result.stdout)
     except (subprocess.CalledProcessError, FileNotFoundError):
         pass
 

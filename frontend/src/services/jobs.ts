@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core'
 
-import type { Job, JobStatus, TaskResult } from '../types'
+import type { Job, JobStatus, MediaInfo, TaskResult } from '../types'
 
 /** Shape returned by the `list_jobs` command. */
 export interface JobView {
@@ -165,4 +165,18 @@ export const enqueueAudio = async (payload: AudioJobPayload): Promise<string> =>
   if (!isTauriRuntime()) throw new Error(DESKTOP_ONLY_MESSAGE)
   const id = await invoke<number>('enqueue_audio', { request: payload })
   return `n${id}`
+}
+
+/** Adapts the probe result to the shape the info panel renders. */
+export const toMediaInfo = (info: ProbeInfo): MediaInfo => {
+  const media: MediaInfo = { type: info.type, duration: info.duration }
+  if (info.width !== null) media.width = info.width
+  if (info.height !== null) media.height = info.height
+  if (info.fps !== null) media.fps = info.fps
+  if (info.bit_rate !== null) media.bit_rate = info.bit_rate
+  if (info.bit_depth !== null) media.bit_depth = info.bit_depth
+  if (info.pix_fmt !== null) media.pix_fmt = info.pix_fmt
+  if (info.codec_name !== null) media.codec_name = info.codec_name
+  if (info.size_bytes !== null) media.size_bytes = info.size_bytes
+  return media
 }
