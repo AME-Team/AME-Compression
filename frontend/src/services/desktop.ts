@@ -10,28 +10,9 @@
 
 import { invoke } from '@tauri-apps/api/core'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
-import { getCurrentWindow } from '@tauri-apps/api/window'
-
-export interface BackendStatus {
-  running: boolean
-  healthy: boolean
-  port: number
-  error: string | null
-}
 
 /** API base URL used when the module runs outside the Tauri shell. */
 const FALLBACK_API_URL = 'http://localhost:5000/api'
-
-/** Status reported when the module runs outside the Tauri shell. */
-const FALLBACK_STATUS: BackendStatus = {
-  running: false,
-  healthy: false,
-  port: 5000,
-  error: null,
-}
-
-/** How often the shell checks whether the sidecar disappeared. */
-const CRASH_POLL_MS = 2000
 
 interface DesktopGlobal {
   __TAURI_INTERNALS__?: unknown
@@ -48,44 +29,8 @@ const isTauri = (): boolean => '__TAURI_INTERNALS__' in desktopGlobal()
 export const pathsFromSelection = (selection: readonly string[] | null | undefined): string[] =>
   selection === null || selection === undefined ? [] : [...selection]
 
-export const getApiUrl = async (): Promise<string> => {
-  if (isTauri()) return invoke<string>('get_api_url')
-  return FALLBACK_API_URL
-}
-
-export const getBackendStatus = async (): Promise<BackendStatus> => {
-  if (isTauri()) return invoke<BackendStatus>('get_backend_status')
-  return FALLBACK_STATUS
-}
-
-export const restartBackend = async (): Promise<void> => {
-  if (!isTauri()) return
-  await invoke('restart_backend')
-}
-
-/**
- * Restarts the backend so the caller can wait for the API and refresh the
- * values derived from it (the port, the API base URL).
- */
-export const recoverBackend = async (): Promise<void> => {
-  await restartBackend()
-}
-
-/** Waits until the loopback API answers, so callers can refresh derived state. */
-export const waitForBackend = async (attempts = 10, delayMs = 300): Promise<boolean> => {
-  for (let attempt = 0; attempt < attempts; attempt += 1) {
-    try {
-      const status = await getBackendStatus()
-      if (status.healthy) return true
-    } catch {
-      // Keep polling; the backend may still be binding the port.
-    }
-    await new Promise((resolve) => {
-      setTimeout(resolve, delayMs)
-    })
-  }
-  return false
-}
+/** The desktop build talks to the native commands, so there is no API base. */
+export const getApiUrl = async (): Promise<string> => FALLBACK_API_URL
 
 export const selectFile = async (): Promise<string | null> => {
   if (!isTauri()) return null
@@ -117,66 +62,6 @@ export const setThemeColor = async (mode: string): Promise<void> => {
   }
 }
 
-export const respondBackendCrash = (action: 'restart' | 'exit'): void => {
-  if (!isTauri()) return
-  if (action === 'restart') {
-    void recoverBackend().catch((error: unknown) => {
-      console.error('Failed to restart the backend', error)
-    })
-    return
-  }
-  void getCurrentWindow()
-    .close()
-    .catch((error: unknown) => {
-      console.error('Failed to close the window', error)
-    })
-}
-
-/**
- * Calls `callback` when the backend stops, and returns the unsubscribe
- * function. The shell has no crash event, so the status command is polled and
- * a running → stopped transition is reported once per stop.
- */
-export const onBackendCrashed = (callback: () => void): (() => void) => {
-  if (!isTauri()) return () => undefined
-  const state: {
-    wasRunning: boolean
-    stopped: boolean
-    ticks: number
-    timer?: ReturnType<typeof setInterval>
-  } = { wasRunning: false, stopped: false, ticks: 0 }
-  state.timer = setInterval(() => {
-    void (async () => {
-      try {
-        const status = await getBackendStatus()
-        if (state.wasRunning && !status.running && !state.stopped) callback()
-        state.wasRunning = status.running
-        state.ticks += 1
-      } catch {
-        // The probe failed; the next tick retries instead of reporting a crash.
-      }
-    })()
-  }, CRASH_POLL_MS)
-  void (async () => {
-    try {
-      const status = await getBackendStatus()
-      // Only seed before the first tick, so a slow probe cannot overwrite it.
-      if (state.ticks === 0) state.wasRunning = status.running
-    } catch {
-      // The seed probe failed; the interval keeps polling regardless.
-    }
-  })()
-  return () => {
-    state.stopped = true
-    if (state.timer !== undefined) clearInterval(state.timer)
-  }
-}
-
-/**
- * Calls `callback` with the dropped file paths and reports the drag state.
- * Outside the shell there is no webview event, so the caller keeps listening
- * for the HTML5 `drop` event instead.
- */
 export const onFilesDropped = (
   callback: (paths: string[]) => void,
   onDragState?: (active: boolean) => void,

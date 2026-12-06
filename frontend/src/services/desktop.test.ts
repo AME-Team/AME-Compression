@@ -1,25 +1,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import {
-  getApiUrl,
-  getBackendStatus,
-  onBackendCrashed,
-  onFilesDropped,
-  pathsFromSelection,
-  selectFiles,
-} from './desktop.ts'
+import { getApiUrl, onFilesDropped, pathsFromSelection, selectFiles } from './desktop.ts'
 
 void test('browser builds fall back to the loopback API URL', async () => {
   assert.equal(await getApiUrl(), 'http://localhost:5000/api')
-})
-
-void test('browser builds report the backend as stopped', async () => {
-  assert.deepEqual(await getBackendStatus(), {
-    running: false,
-    healthy: false,
-    port: 5000,
-    error: null,
-  })
 })
 
 void test('browser builds return no files from the dialog', async () => {
@@ -27,10 +11,6 @@ void test('browser builds return no files from the dialog', async () => {
 })
 
 void test('browser builds hand out subscriptions that never fire', () => {
-  const stopCrash = onBackendCrashed(() => {
-    assert.fail('a browser has no sidecar to crash')
-  })
-  stopCrash()
   const stopDrop = onFilesDropped(() => {
     assert.fail('a browser has no webview drag and drop event')
   })
