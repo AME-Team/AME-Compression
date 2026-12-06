@@ -198,11 +198,8 @@ impl VideoCommand {
                 .map(OsString::from),
         );
         pass2.extend(pass_args(2, pass_log).into_iter().map(OsString::from));
-        pass2.extend(
-            ["-sn".to_owned(), "-dn".to_owned()]
-                .into_iter()
-                .map(OsString::from),
-        );
+        // No `-sn -dn` here: the single pass keeps the subtitles of a Matroska
+        // input, and the same input has to give the same file either way.
         pass2.extend(self.audio_args().into_iter().map(OsString::from));
         pass2.extend(container_args(&self.output).into_iter().map(OsString::from));
         pass2.push(self.output.as_os_str().to_owned());
@@ -566,8 +563,6 @@ mod tests {
                 "2",
                 "-passlogfile",
                 r"C:\tmp\passlog",
-                "-sn",
-                "-dn",
                 "-c:a",
                 "aac",
                 "-b:a",
