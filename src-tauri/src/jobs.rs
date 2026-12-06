@@ -139,18 +139,31 @@ pub struct JobView {
 }
 
 /// Turns the window's volume setting into decibels, or explains why not.
-fn resolve_gain(raw: Option<&str>) -> Result<Option<f32>, String> {
+///
+/// `"auto"` measures the file the way `volumedetect` does and applies the
+/// recommended gain; when the measurement fails the encode continues without
+/// one, which is what the Python tree does.
+fn resolve_gain(raw: Option<&str>, input: &std::path::Path) -> Result<Option<f32>, String> {
     match raw.map(parse_volume_gain) {
         None => Ok(None),
         Some(None) => Err(
             "音量の指定を読み取れませんでした。dB（例: 3dB）か乗数（例: 1.5）で指定してください。"
                 .to_owned(),
         ),
-        Some(Some(VolumeGain::Auto)) => {
-            Err("音量の自動調整はまだ対応していません。dB か乗数を指定してください。".to_owned())
-        }
+        Some(Some(VolumeGain::Auto)) => Ok(measure_gain(input)),
         Some(Some(VolumeGain::Decibels(db) | VolumeGain::Multiplier(db))) => Ok(Some(db)),
     }
+}
+
+/// Runs `volumedetect` and returns the recommended gain, if it can be read.
+#[expect(
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    reason = "a volume gain is a small number of decibels, far inside f32"
+)]
+fn measure_gain(input: &std::path::Path) -> Option<f32> {
+    let levels = crate::probe::measure_levels(input)?;
+    Some(ame_core::volume::recommended_gain(levels.mean_db, levels.max_db) as f32)
 }
 
 /// Frees the output name this job reserved, on every exit path.
@@ -229,7 +242,7 @@ impl FfmpegEncoder {
         let Some(request) = job.payload.downcast_ref::<AudioJobRequest>() else {
             return JobOutcome::Failed("ジョブの内容を読み取れませんでした。".to_owned());
         };
-        let gain = match resolve_gain(request.volume_gain_db.as_deref()) {
+        let gain = match resolve_gain(request.volume_gain_db.as_deref(), &request.input) {
             Ok(gain) => gain,
             Err(message) => return JobOutcome::Failed(message),
         };
@@ -311,7 +324,7 @@ impl Encode for FfmpegEncoder {
         // Every early return below frees the name the window reserved.
         let _reservation = OutputReservation(request.output.clone());
 
-        let gain = match resolve_gain(request.volume_gain_db.as_deref()) {
+        let gain = match resolve_gain(request.volume_gain_db.as_deref(), &request.input) {
             Ok(gain) => gain,
             Err(message) => return JobOutcome::Failed(message),
         };

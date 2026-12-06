@@ -22,7 +22,7 @@ pub fn recommended_gain(mean_volume_db: f64, max_volume_db: f64) -> f64 {
 /// Rounds to one decimal place with Python's half-to-even rule.
 ///
 /// Python's `round()` breaks ties towards the even digit, while Rust's
-/// `f32::round` breaks them away from zero; the difference only shows up on
+/// `f64::round` breaks them away from zero; the difference only shows up on
 /// exact halves, but the two implementations must agree.
 fn round_tenth(value: f64) -> f64 {
     let scaled = value * 10.0;
