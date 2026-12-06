@@ -12,6 +12,7 @@ import { Upload, Settings, FileSearch, X, Sparkles } from 'lucide-react'
 import { api } from '../services/api'
 import { onFilesDropped, selectFiles } from '../services/desktop'
 import {
+  analyzeSettings,
   audioOutputPath,
   enqueueAudio,
   enqueueVideo,
@@ -750,10 +751,15 @@ const MediaView = React.forwardRef<MediaViewHandle, MediaViewProps>(({ onStateCh
     setAnalyzingQuality(true)
     setQualityResult(null)
     try {
-      const response = await api.post<QualityAnalysisResult>('/media/analyze-settings', {
-        path: firstFile,
-      })
-      setQualityResult(response.data)
+      const kind = detectMediaType(firstFile)
+      if (isTauriRuntime()) {
+        setQualityResult(await analyzeSettings(firstFile, kind))
+      } else {
+        const response = await api.post<QualityAnalysisResult>('/media/analyze-settings', {
+          path: firstFile,
+        })
+        setQualityResult(response.data)
+      }
     } catch (error) {
       console.error('Quality analysis failed', error)
     } finally {
@@ -811,16 +817,45 @@ const MediaView = React.forwardRef<MediaViewHandle, MediaViewProps>(({ onStateCh
     setBatchAnalysisResults([])
     setBatchProgress({ current: 0, total: targetPaths.length })
     try {
-      const response = await api.post<QualityAnalysisResult[]>('/media/batch-analyze-settings', {
-        paths: targetPaths,
-        mode: analysisMode,
-      })
-      setBatchAnalysisResults(
-        response.data.map((item) => ({
-          path: item.path ?? '',
-          result: item,
-        })),
-      )
+      if (isTauriRuntime()) {
+        const items: BatchAnalysisItem[] = []
+        for (const [index, path] of targetPaths.entries()) {
+          const kind = detectMediaType(path)
+          try {
+            items.push({ path, result: await analyzeSettings(path, kind) })
+          } catch (error) {
+            // One unreadable file must not empty the whole batch.
+            items.push({
+              path,
+              result: {
+                status: 'error',
+                recommended_crf: kind === 'video' ? 25 : null,
+                recommend_denoise: null,
+                denoise_level: null,
+                recommended_volume_gain: null,
+                bpp: null,
+                reason: `Analysis failed: ${error instanceof Error ? error.message : String(error)}`,
+                path,
+                media_type: kind,
+                metadata: {},
+              },
+            })
+          }
+          setBatchProgress({ current: index + 1, total: targetPaths.length })
+        }
+        setBatchAnalysisResults(items)
+      } else {
+        const response = await api.post<QualityAnalysisResult[]>('/media/batch-analyze-settings', {
+          paths: targetPaths,
+          mode: analysisMode,
+        })
+        setBatchAnalysisResults(
+          response.data.map((item) => ({
+            path: item.path ?? '',
+            result: item,
+          })),
+        )
+      }
       setBatchProgress({ current: targetPaths.length, total: targetPaths.length })
     } catch (error) {
       console.error('Batch analysis failed', error)
