@@ -69,9 +69,9 @@ AmeCompression/
 
 ### 2.1 構成（#289 移行完了）
 
-`Tauri 2 + Rust`（Windows x64専用）で動きます。Pythonバックエンド・Flask・Electron・PyInstallerは削除済みで、ジョブ実行・解析・設定はすべてRust側のコマンドです。FFmpeg（BtbNのLGPLビルド）はインストーラーに同梱し、`src-tauri/src/ffmpeg.rs` が `AME_FFMPEG_DIR` → 同梱 → exe隣 → `PATH` の順で解決します。
+`Tauri 2 + Rust`（Windows x64専用）で動きます。Pythonバックエンド・Flask・Electron・PyInstallerは削除済みで、ジョブ実行・解析・設定はすべてRust側のコマンドです。FFmpegは `scripts/ffmpeg-minimal.sh` の自前最小ビルド（LGPL v2.1+、`--enable-gpl` なし）を `ffmpeg-minimal.yml` のartifactとしてインストーラーに同梱し、`src-tauri/src/ffmpeg.rs` が `AME_FFMPEG_DIR` → 同梱 → exe隣 → `PATH` の順で解決します。
 
-残タスクは #288（同梱FFmpegのサイズ削減）、#306（字幕の単一/2パス整合）、#320（`jobs.rs` の未殺し変異）です。
+残タスクは #320（`jobs.rs` の未殺し変異）と #289（移行の親Issue）です。
 
 移行中のルール：
 
@@ -109,6 +109,7 @@ AmeCompression/
   UI側の値（0.0〜1.0）は、`nr = max(0.01, denoise_level * 97)` に変換してFFmpegの `nr` パラメータ（0.01〜97 dB）にマッピングされます（`crates/ffmpeg/src/command.rs:build_audio_filter()` を参照）。
   **絶対に** UIの生値をそのまま `nr` として渡さないでください。常にこの変換を適用してください。
 - **出力コンテナ**。動画は **MP4（既定）または MKV** に限定します。AV1 + AACをWebMに格納できないため、入力の拡張子は引き継ぎません。
+- **字幕**。MKVへは `-c:s copy` でそのまま持ち込みます。同梱FFmpegに字幕エンコーダが無くても、コピーにエンコーダは要りません。MP4/MOVは `subrip` を格納できないので `-sn` で破棄します。単一パスと2パスは同じ結果になるようにしてください（`crates/ffmpeg/src/command.rs:container_args()`）。
 - **解像度スケーリング**。アスペクト比を維持し、エンコード効率のために偶数の寸法を強制します。最大： 4K (3840×2160)。
 
 ---
