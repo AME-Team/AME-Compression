@@ -72,7 +72,7 @@ jobs:
           # The shared link also pulls DLLs from /mingw64/bin; ask the loader
           # which ones instead of guessing package names.
           for exe in out/ffmpeg.exe out/ffprobe.exe; do
-            ldd "${exe}" | awk '/=> \//{print $3}' | while read -r dll; do
+            ldd "${exe}" | awk '/=> \//{print $3}' | grep -i '^/mingw64/' | while read -r dll; do
               cp -n "${dll}" out/ 2>/dev/null || true
             done
           done
