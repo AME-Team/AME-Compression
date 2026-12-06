@@ -96,7 +96,9 @@ def test_cancel_task(client: FlaskClient) -> None:
         assert response.get_json()["status"] == "cancelling"
 
 
-def test_video_route_is_gone_in_the_desktop_build(client, monkeypatch):
+def test_video_route_is_gone_in_the_desktop_build(
+    client: FlaskClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setenv("AME_NATIVE_JOBS", "1")
     response = client.post("/api/jobs/video", json={"input_path": "test.mp4"})
     assert response.status_code == 410

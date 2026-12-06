@@ -47,8 +47,7 @@ const desktopGlobal = (): DesktopGlobal => globalThis as typeof globalThis & Des
 export const isTauriRuntime = (): boolean => '__TAURI_INTERNALS__' in desktopGlobal()
 
 /** The reason the window shows when it is opened in a plain browser. */
-export const DESKTOP_ONLY_MESSAGE =
-  'この機能はデスクトップアプリでのみ利用できます。'
+export const DESKTOP_ONLY_MESSAGE = 'この機能はデスクトップアプリでのみ利用できます。'
 
 const mapStatus = (state: string): JobStatus => {
   switch (state) {
