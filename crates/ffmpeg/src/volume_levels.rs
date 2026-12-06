@@ -42,7 +42,7 @@ pub fn parse_volumedetect(output: &str) -> Option<VolumeLevels> {
 /// Reads `<marker> <number> dB` from one line.
 fn level_after(line: &str, marker: &str) -> Option<f64> {
     let rest = line.split_once(marker)?.1;
-    let number = rest.split_whitespace().next()?;
+    let number = rest.trim_start().split_whitespace().next()?;
     number.parse::<f64>().ok()
 }
 
