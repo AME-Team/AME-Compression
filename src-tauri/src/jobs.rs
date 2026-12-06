@@ -138,6 +138,18 @@ pub struct JobView {
     pub kind: String,
 }
 
+/// The filter maps the level onto `afftdn`'s noise floor as `0.0..=1.0 * 97`,
+/// so anything outside that range is a caller mistake worth naming rather than
+/// letting `FFmpeg` fail with `Result too large`.
+fn validate_denoise_level(level: Option<f32>) -> Result<(), String> {
+    match level {
+        Some(value) if !(0.0..=1.0).contains(&value) => {
+            Err("ノイズ除去の強さは 0〜1 で指定してください。".to_owned())
+        }
+        _ => Ok(()),
+    }
+}
+
 /// Turns the window's volume setting into decibels, or explains why not.
 ///
 /// `"auto"` measures the file the way `volumedetect` does and applies the
@@ -246,6 +258,9 @@ impl FfmpegEncoder {
             Ok(gain) => gain,
             Err(message) => return JobOutcome::Failed(message),
         };
+        if let Err(message) = validate_denoise_level(request.denoise_level) {
+            return JobOutcome::Failed(message);
+        }
         // Python rewrites the extension to `.mp3` whatever the caller passed.
         let output = request.output.with_extension("mp3");
         let mut command = AudioCommand::new(
@@ -328,6 +343,9 @@ impl Encode for FfmpegEncoder {
             Ok(gain) => gain,
             Err(message) => return JobOutcome::Failed(message),
         };
+        if let Err(message) = validate_denoise_level(request.denoise_level) {
+            return JobOutcome::Failed(message);
+        }
 
         let mut command = VideoCommand::new(
             &self.ffmpeg,
@@ -813,6 +831,27 @@ pub fn worker_error(state: State<'_, AppJobs>) -> Result<Option<String>, String>
 )]
 pub fn list_jobs(state: State<'_, AppJobs>) -> Result<Vec<JobView>, String> {
     Ok(state.snapshots())
+}
+
+#[cfg(test)]
+mod denoise_tests {
+    use super::validate_denoise_level;
+
+    #[test]
+    fn a_level_inside_the_range_is_accepted() {
+        assert!(validate_denoise_level(None).is_ok());
+        assert!(validate_denoise_level(Some(0.0)).is_ok());
+        assert!(validate_denoise_level(Some(0.5)).is_ok());
+        assert!(validate_denoise_level(Some(1.0)).is_ok());
+    }
+
+    #[test]
+    fn a_level_outside_the_range_names_the_setting() {
+        for level in [12.0, -1.0, 1.5, f32::NAN] {
+            let error = validate_denoise_level(Some(level)).expect_err("rejected");
+            assert_eq!(error, "ノイズ除去の強さは 0〜1 で指定してください。");
+        }
+    }
 }
 
 #[cfg(test)]
