@@ -654,35 +654,40 @@ impl AppJobs {
         self.queue
             .snapshots()
             .into_iter()
-            .map(|job| JobView {
-                id: job.id.value(),
-                label: job.label,
-                state: describe_state(&job.state),
-                progress: job.progress,
-                cancel_requested: job.cancel_requested,
-                kind: self
+            .map(|job| {
+                // Each map is locked once per job: two `lock()` calls inside one
+                // struct literal would keep the first guard alive while the
+                // second waits on the same mutex, hanging the command thread.
+                let id = job.id.value();
+                let kind = self
                     .kinds
                     .lock()
-                    .get(&job.id.value())
+                    .get(&id)
                     .cloned()
-                    .unwrap_or_else(|| "video".to_owned()),
-                output_bytes: self
-                    .results
-                    .lock()
-                    .get(&job.id.value())
-                    .map(|result| result.output_bytes),
-                target_size_achieved: self
-                    .results
-                    .lock()
-                    .get(&job.id.value())
-                    .and_then(|result| result.target_size_achieved),
-                message: match &job.state {
-                    ame_jobs::JobState::Queued
-                    | ame_jobs::JobState::Running
-                    | ame_jobs::JobState::Completed
-                    | ame_jobs::JobState::Cancelled => None,
-                    ame_jobs::JobState::Failed(reason) => Some(reason.clone()),
-                },
+                    .unwrap_or_else(|| "video".to_owned());
+                let stored = self.results.lock().get(&id).map(|entry| JobResult {
+                    output_bytes: entry.output_bytes,
+                    target_size_achieved: entry.target_size_achieved,
+                });
+                JobView {
+                    id,
+                    label: job.label,
+                    state: describe_state(&job.state),
+                    progress: job.progress,
+                    cancel_requested: job.cancel_requested,
+                    kind,
+                    output_bytes: stored.as_ref().map(|entry| entry.output_bytes),
+                    target_size_achieved: stored
+                        .as_ref()
+                        .and_then(|entry| entry.target_size_achieved),
+                    message: match &job.state {
+                        ame_jobs::JobState::Queued
+                        | ame_jobs::JobState::Running
+                        | ame_jobs::JobState::Completed
+                        | ame_jobs::JobState::Cancelled => None,
+                        ame_jobs::JobState::Failed(reason) => Some(reason.clone()),
+                    },
+                }
             })
             .collect()
     }
