@@ -126,6 +126,18 @@ mod tests {
     }
 
     #[test]
+    fn a_value_exactly_on_a_band_edge_belongs_to_the_lower_band() {
+        // Python compares with `>`, so 0.25 is not "very high".
+        assert!(quality_reason(640, 480, 1_000_000, 0.25, 30).contains("has a moderate bitrate"));
+        assert!(quality_reason(640, 480, 1_000_000, 0.1, 30).contains("moderately compressed"));
+        assert!(quality_reason(640, 480, 1_000_000, 0.05, 30).contains("heavily compressed"));
+        assert!(
+            quality_reason(640, 480, 1_000_000, 0.250_000_1, 36)
+                .contains("has a very high bitrate")
+        );
+    }
+
+    #[test]
     fn each_band_gets_its_own_wording() {
         let moderate = quality_reason(1280, 720, 3_000_000, 0.101, 30);
         assert!(moderate.contains("has a moderate bitrate. CRF 30"));
