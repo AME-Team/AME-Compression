@@ -7,8 +7,9 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use ame_ffmpeg::ProbeRunner;
+use ame_ffmpeg::encode::command_from_args;
 use ame_ffmpeg::probe::bit_depth;
+use ame_ffmpeg::{CancelToken, ProbeRunner, VolumeLevels, parse_volumedetect, run_encode};
 use serde::Serialize;
 
 /// The parts of a probe the window uses.
@@ -176,24 +177,13 @@ pub struct VolumeView {
     pub recommended_gain: f64,
 }
 
-/// Measures a file's level with `volumedetect`.
-///
-/// # Errors
-///
-/// Returns a user-facing message when `FFmpeg` cannot run or does not report
-/// both levels.
-#[tauri::command]
-#[expect(
-    clippy::needless_pass_by_value,
-    reason = "Tauri injects command arguments by value"
-)]
 /// Measures a file's levels with `volumedetect`.
 ///
 /// Both the analysis command and the automatic volume gain go through this
 /// function, so the number the window shows and the number applied to an
 /// encode cannot drift apart.
 #[must_use]
-pub(crate) fn measure_levels(input: &std::path::Path) -> Option<ame_ffmpeg::VolumeLevels> {
+pub(crate) fn measure_levels(input: &Path) -> Option<VolumeLevels> {
     let args: Vec<std::ffi::OsString> = vec![
         std::ffi::OsString::from("ffmpeg"),
         std::ffi::OsString::from("-i"),
@@ -207,14 +197,25 @@ pub(crate) fn measure_levels(input: &std::path::Path) -> Option<ame_ffmpeg::Volu
         std::ffi::OsString::from("null"),
         std::ffi::OsString::from("-"),
     ];
-    let process = ame_ffmpeg::encode::command_from_args(&args)?;
-    let cancel = ame_ffmpeg::CancelToken::new();
-    let outcome = ame_ffmpeg::run_encode(process, &cancel, &mut |_update| {}).ok()?;
-    ame_ffmpeg::parse_volumedetect(&outcome.log.joined())
+    let process = command_from_args(&args)?;
+    let cancel = CancelToken::new();
+    let outcome = run_encode(process, &cancel, &mut |_update| {}).ok()?;
+    parse_volumedetect(&outcome.log.joined())
 }
 
+/// Measures a file's level with `volumedetect`.
+///
+/// # Errors
+///
+/// Returns a user-facing message when `FFmpeg` cannot run or does not report
+/// both levels.
+#[tauri::command]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Tauri injects command arguments by value"
+)]
 pub fn analyze_volume(path: String) -> Result<VolumeView, String> {
-    let levels = measure_levels(std::path::Path::new(&path))
+    let levels = measure_levels(Path::new(&path))
         .ok_or_else(|| "音量を解析できませんでした（測定値が出力されませんでした）。".to_owned())?;
     Ok(VolumeView {
         mean_db: levels.mean_db,
