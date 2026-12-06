@@ -13,6 +13,13 @@ const FONT_STYLESHEET_ORIGIN = 'https://fonts.googleapis.com'
 /** Google Fonts serves the woff2 binaries from this origin. */
 const FONT_FILE_ORIGIN = 'https://fonts.gstatic.com'
 
+/**
+ * Tauri's IPC endpoints. The shell needs them; the policy is also injected as
+ * a meta tag, which the webview enforces, so leaving them out made every
+ * invoke() fall back to postMessage after a CSP error.
+ */
+const IPC_ORIGINS = ['ipc:', 'http://ipc.localhost'] as const
+
 /** Vite dev server plus its HMR websocket; only reachable in dev. */
 const DEV_SERVER_ORIGINS = ['http://localhost:5173', 'ws://localhost:5173'] as const
 
@@ -30,7 +37,7 @@ export function buildContentSecurityPolicy({ dev }: CspOptions): string {
     ['default-src', ["'self'"]],
     ['script-src', ["'self'"]],
     ['style-src', styleSrc],
-    ['connect-src', ["'self'", ...(dev ? DEV_SERVER_ORIGINS : [])]],
+    ['connect-src', ["'self'", ...IPC_ORIGINS, ...(dev ? DEV_SERVER_ORIGINS : [])]],
     ['img-src', ["'self'", 'data:']],
     ['font-src', ["'self'", FONT_FILE_ORIGIN]],
   ]
