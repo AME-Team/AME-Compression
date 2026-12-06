@@ -1,7 +1,7 @@
 # =============================================================================
 # Dependabot — automated dependency update PRs
 # =============================================================================
-# Keeps the toolchain current across all four ecosystems used by the project.
+# Keeps the toolchain current across every ecosystem used by the project.
 # Each ecosystem runs on its own weekly schedule (offset to spread load) and
 # is limited to a small, reviewable PR limit per run.
 # =============================================================================
@@ -9,32 +9,6 @@
 version: 2
 
 updates:
-  # ---------------------------------------------------------------------------
-  # Python (uv / pyproject.toml) — runtime + dev tooling
-  # ---------------------------------------------------------------------------
-  - package-ecosystem: pip
-    directory: "/"
-    schedule:
-      interval: weekly
-      day: monday
-      time: "09:00"
-      timezone: Asia/Tokyo
-    open-pull-requests-limit: 5
-    labels: ["dependencies", "python"]
-    commit-message:
-      prefix: "build(deps)"
-      include: scope
-    groups:
-      python-dev:
-        patterns:
-          - "ruff"
-          - "pyright"
-          - "mypy"
-          - "pytest"
-          - "pytest-cov"
-          - "pyinstaller"
-          - "pre-commit"
-
   # ---------------------------------------------------------------------------
   # npm (root package.json) — markdownlint / textlint / commitlint / prettier
   # ---------------------------------------------------------------------------
