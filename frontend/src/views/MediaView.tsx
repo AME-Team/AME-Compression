@@ -9,14 +9,12 @@ import React, {
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { Upload, Settings, FileSearch, X, Sparkles } from 'lucide-react'
-import { api } from '../services/api'
 import { onFilesDropped, selectFiles } from '../services/desktop'
 import {
   analyzeSettings,
   audioOutputPath,
   enqueueAudio,
   enqueueVideo,
-  isTauriRuntime,
   outputPathFor,
   probeMedia,
   toMediaInfo,
@@ -563,12 +561,7 @@ const MediaView = React.forwardRef<MediaViewHandle, MediaViewProps>(({ onStateCh
       return
     }
     let cancelled = false
-    // The desktop shell reads the file itself; the browser still asks Flask.
-    const request: Promise<MediaInfo> = isTauriRuntime()
-      ? probeMedia(firstVideo).then(toMediaInfo)
-      : api
-          .get<MediaInfo>('/media/info', { params: { path: firstVideo } })
-          .then((response) => response.data)
+    const request: Promise<MediaInfo> = probeMedia(firstVideo).then(toMediaInfo)
     request
       .then((info) => {
         if (!cancelled) setSourceInfo(info)
@@ -752,14 +745,7 @@ const MediaView = React.forwardRef<MediaViewHandle, MediaViewProps>(({ onStateCh
     setQualityResult(null)
     try {
       const kind = detectMediaType(firstFile)
-      if (isTauriRuntime()) {
-        setQualityResult(await analyzeSettings(firstFile, kind))
-      } else {
-        const response = await api.post<QualityAnalysisResult>('/media/analyze-settings', {
-          path: firstFile,
-        })
-        setQualityResult(response.data)
-      }
+      setQualityResult(await analyzeSettings(firstFile, kind))
     } catch (error) {
       console.error('Quality analysis failed', error)
     } finally {
@@ -817,45 +803,32 @@ const MediaView = React.forwardRef<MediaViewHandle, MediaViewProps>(({ onStateCh
     setBatchAnalysisResults([])
     setBatchProgress({ current: 0, total: targetPaths.length })
     try {
-      if (isTauriRuntime()) {
-        const items: BatchAnalysisItem[] = []
-        for (const [index, path] of targetPaths.entries()) {
-          const kind = detectMediaType(path)
-          try {
-            items.push({ path, result: await analyzeSettings(path, kind) })
-          } catch (error) {
-            // One unreadable file must not empty the whole batch.
-            items.push({
+      const items: BatchAnalysisItem[] = []
+      for (const [index, path] of targetPaths.entries()) {
+        const kind = detectMediaType(path)
+        try {
+          items.push({ path, result: await analyzeSettings(path, kind) })
+        } catch (error) {
+          // One unreadable file must not empty the whole batch.
+          items.push({
+            path,
+            result: {
+              status: 'error',
+              recommended_crf: kind === 'video' ? 25 : null,
+              recommend_denoise: null,
+              denoise_level: null,
+              recommended_volume_gain: null,
+              bpp: null,
+              reason: `Analysis failed: ${error instanceof Error ? error.message : String(error)}`,
               path,
-              result: {
-                status: 'error',
-                recommended_crf: kind === 'video' ? 25 : null,
-                recommend_denoise: null,
-                denoise_level: null,
-                recommended_volume_gain: null,
-                bpp: null,
-                reason: `Analysis failed: ${error instanceof Error ? error.message : String(error)}`,
-                path,
-                media_type: kind,
-                metadata: {},
-              },
-            })
-          }
-          setBatchProgress({ current: index + 1, total: targetPaths.length })
+              media_type: kind,
+              metadata: {},
+            },
+          })
         }
-        setBatchAnalysisResults(items)
-      } else {
-        const response = await api.post<QualityAnalysisResult[]>('/media/batch-analyze-settings', {
-          paths: targetPaths,
-          mode: analysisMode,
-        })
-        setBatchAnalysisResults(
-          response.data.map((item) => ({
-            path: item.path ?? '',
-            result: item,
-          })),
-        )
+        setBatchProgress({ current: index + 1, total: targetPaths.length })
       }
+      setBatchAnalysisResults(items)
       setBatchProgress({ current: targetPaths.length, total: targetPaths.length })
     } catch (error) {
       console.error('Batch analysis failed', error)

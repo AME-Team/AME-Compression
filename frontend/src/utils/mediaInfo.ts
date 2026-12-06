@@ -1,7 +1,7 @@
 /**
  * Formatting helpers for the source-media readout.
  *
- * The values come from GET /api/media/info, which fills `bit_rate` (bits per
+ * The values come from the backend's media probe, which fills `bit_rate` (bits per
  * second) and `bit_depth` from backend/ffmpeg.py::get_video_stream_details.
  * Both are optional: a probe that cannot read the stream simply omits them.
  */

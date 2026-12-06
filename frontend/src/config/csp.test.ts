@@ -42,19 +42,15 @@ void test('dev-only relaxations stay out of the production policy', () => {
   ])
   assert.deepEqual(dev.get('connect-src'), [
     "'self'",
-    'http://127.0.0.1:5000',
-    'http://localhost:5000',
+    'ipc:',
+    'http://ipc.localhost',
     'http://localhost:5173',
     'ws://localhost:5173',
   ])
 
   const prod = parsePolicy(buildContentSecurityPolicy({ dev: false }))
   assert.deepEqual(prod.get('style-src'), ["'self'", 'https://fonts.googleapis.com'])
-  assert.deepEqual(prod.get('connect-src'), [
-    "'self'",
-    'http://127.0.0.1:5000',
-    'http://localhost:5000',
-  ])
+  assert.deepEqual(prod.get('connect-src'), ["'self'", 'ipc:', 'http://ipc.localhost'])
   const sources = [...prod.values()].flat()
   assert.equal(sources.includes('*'), false)
 })
@@ -88,11 +84,6 @@ function readTauriSecurity(): { csp: string; devCsp: string } {
   return { csp, devCsp }
 }
 
-/** The shell adds the IPC origins that the meta tag does not need. */
-function withoutIpcOrigins(values: string[] | undefined): string[] {
-  return (values ?? []).filter((value) => value !== 'ipc:' && value !== 'http://ipc.localhost')
-}
-
 void test('the Tauri shell ships the same policy as the meta tag', () => {
   const security = readTauriSecurity()
   const cases: readonly (readonly [string, boolean])[] = [
@@ -103,9 +94,7 @@ void test('the Tauri shell ships the same policy as the meta tag', () => {
     const tauri = parsePolicy(policy)
     const vite = parsePolicy(buildContentSecurityPolicy({ dev }))
     for (const [directive, expected] of vite) {
-      const actual =
-        directive === 'connect-src' ? withoutIpcOrigins(tauri.get(directive)) : tauri.get(directive)
-      assert.deepEqual(actual, expected, `${directive} differs (dev=${String(dev)})`)
+      assert.deepEqual(tauri.get(directive), expected, `${directive} differs (dev=${String(dev)})`)
     }
   }
 })
