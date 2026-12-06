@@ -763,13 +763,21 @@ fn describe_state(state: &ame_jobs::JobState) -> String {
 /// Pulls jobs until the queue is empty, then waits for more.
 fn worker_loop(app: &AppHandle, queue: &Queue, encoder: &dyn Encode, deadline: Option<Duration>) {
     loop {
-        match run_next(queue, encoder, deadline) {
-            Some((id, outcome)) => {
-                let _sent = app.emit("job-finished", describe(id, &outcome));
+        match tick(queue, encoder, deadline) {
+            Some(payload) => {
+                let _sent = app.emit("job-finished", payload);
             }
             None => thread::park_timeout(IDLE_POLL),
         }
     }
+}
+
+/// Runs one job if the queue has one, rendered as the event to emit.
+///
+/// `None` means every slot is busy or the line is empty, which is the worker
+/// loop's cue to sleep.
+fn tick(queue: &Queue, encoder: &dyn Encode, deadline: Option<Duration>) -> Option<JobFinished> {
+    run_next(queue, encoder, deadline).map(|(id, outcome)| describe(id, &outcome))
 }
 
 /// Renders an outcome as the event the window expects.
@@ -863,7 +871,44 @@ mod job_helpers_tests {
 
     use super::{
         describe, describe_state, last_meaningful_line, prune_oldest, result_for, settings_path,
+        tick,
     };
+
+    /// Answers every job with the outcome it was built with.
+    struct FakeEncode(ame_jobs::JobOutcome);
+
+    impl ame_jobs::runner::Encode for FakeEncode {
+        fn encode(
+            &self,
+            _job: &ame_jobs::runner::Job,
+            _cancel: &ame_ffmpeg::CancelToken,
+            _progress: ame_jobs::runner::ProgressSink<'_>,
+        ) -> ame_jobs::JobOutcome {
+            self.0.clone()
+        }
+    }
+
+    #[test]
+    fn a_tick_renders_the_job_it_ran() {
+        use std::sync::Arc;
+
+        let queue = ame_jobs::Queue::new(1, 0);
+        let id = queue.enqueue_with("clip.mp4", Arc::new(()));
+
+        let payload = tick(
+            &queue,
+            &FakeEncode(ame_jobs::JobOutcome::Failed("disk full".to_owned())),
+            None,
+        )
+        .expect("the queued job runs");
+
+        assert_eq!(payload.id, id.value());
+        assert_eq!(payload.state, "failed");
+        assert_eq!(payload.message.as_deref(), Some("disk full"));
+
+        let idle = tick(&queue, &FakeEncode(ame_jobs::JobOutcome::Completed), None);
+        assert!(idle.is_none());
+    }
 
     #[test]
     fn the_recorded_result_says_whether_the_target_was_met() {
