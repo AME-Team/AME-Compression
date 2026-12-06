@@ -315,8 +315,16 @@ impl FfmpegEncoder {
     )]
     fn prune_results(&self) {
         const KEEP: usize = 32;
-        prune_oldest(&mut self.results.lock(), KEEP);
-        prune_oldest(&mut self.kinds.lock(), KEEP);
+        // One guard at a time: the ids to drop come from `results`, and `kinds`
+        // drops exactly those, so the two maps cannot drift apart.
+        let dropped = prune_oldest(&mut self.results.lock(), KEEP);
+        if dropped.is_empty() {
+            return;
+        }
+        let mut kinds = self.kinds.lock();
+        for id in dropped {
+            let _removed = kinds.remove(&id);
+        }
     }
 }
 
@@ -709,14 +717,18 @@ impl AppJobs {
 /// `FFmpeg` ends with the reason and fills the rest with banner noise, so the
 /// last non-empty line is the one worth showing; the full log stays available
 /// to the caller for logs.
-/// Drops the lowest-numbered entries until at most `keep` remain.
-fn prune_oldest<T>(entries: &mut std::collections::HashMap<u64, T>, keep: usize) {
+/// Drops the lowest-numbered entries until at most `keep` remain and returns
+/// the ids it removed, so a second map can drop the same ones.
+fn prune_oldest<T>(entries: &mut std::collections::HashMap<u64, T>, keep: usize) -> Vec<u64> {
+    let mut dropped = Vec::new();
     while entries.len() > keep {
         let Some(oldest) = entries.keys().min().copied() else {
             break;
         };
         let _removed = entries.remove(&oldest);
+        dropped.push(oldest);
     }
+    dropped
 }
 
 /// `%APPDATA%\AmeCompression\settings.json`, or `~/.config/...` without it.
@@ -865,8 +877,9 @@ mod job_helpers_tests {
     fn pruning_keeps_the_newest_entries() {
         let mut entries: HashMap<u64, u8> = (0..40).map(|id| (id, 0)).collect();
 
-        prune_oldest(&mut entries, 32);
+        let dropped = prune_oldest(&mut entries, 32);
 
+        assert_eq!(dropped, (0..8).collect::<Vec<u64>>());
         assert_eq!(entries.len(), 32);
         assert_eq!(entries.keys().min().copied(), Some(8));
         assert_eq!(entries.keys().max().copied(), Some(39));
@@ -876,11 +889,10 @@ mod job_helpers_tests {
     fn pruning_leaves_a_short_map_alone() {
         let mut entries: HashMap<u64, u8> = (0..32).map(|id| (id, 0)).collect();
 
-        prune_oldest(&mut entries, 32);
-
+        assert!(prune_oldest(&mut entries, 32).is_empty());
         assert_eq!(entries.len(), 32);
         let mut empty: HashMap<u64, u8> = HashMap::new();
-        prune_oldest(&mut empty, 0);
+        assert!(prune_oldest(&mut empty, 0).is_empty());
         assert!(empty.is_empty());
     }
 
