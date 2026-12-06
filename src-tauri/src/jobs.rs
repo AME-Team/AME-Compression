@@ -665,9 +665,9 @@ impl AppJobs {
                     .get(&id)
                     .cloned()
                     .unwrap_or_else(|| "video".to_owned());
-                let result = self.results.lock().get(&id).map(|result| JobResult {
-                    output_bytes: result.output_bytes,
-                    target_size_achieved: result.target_size_achieved,
+                let stored = self.results.lock().get(&id).map(|entry| JobResult {
+                    output_bytes: entry.output_bytes,
+                    target_size_achieved: entry.target_size_achieved,
                 });
                 JobView {
                     id,
@@ -676,10 +676,10 @@ impl AppJobs {
                     progress: job.progress,
                     cancel_requested: job.cancel_requested,
                     kind,
-                    output_bytes: result.as_ref().map(|result| result.output_bytes),
-                    target_size_achieved: result
+                    output_bytes: stored.as_ref().map(|entry| entry.output_bytes),
+                    target_size_achieved: stored
                         .as_ref()
-                        .and_then(|result| result.target_size_achieved),
+                        .and_then(|entry| entry.target_size_achieved),
                     message: match &job.state {
                         ame_jobs::JobState::Queued
                         | ame_jobs::JobState::Running
