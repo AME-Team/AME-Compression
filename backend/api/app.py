@@ -7,7 +7,6 @@ from flask_cors import CORS
 from .blueprints.media import media_bp
 from .blueprints.settings import settings_bp
 from .config import config_by_name
-from .job_runner import job_runner
 
 # The renderer runs from the Tauri custom protocol in packaged builds
 # (`http://tauri.localhost` on Windows, `https://tauri.localhost` when the scheme
@@ -37,7 +36,6 @@ def create_app(config_name: str | dict[str, Any] = "dev") -> Flask:
 
     CORS(app, resources={r"/api/*": {"origins": ALLOWED_ORIGINS}})
 
-    job_runner.start_cleanup_thread()
 
     app.register_blueprint(media_bp, url_prefix="/api/media")
     app.register_blueprint(settings_bp, url_prefix="/api/settings")
