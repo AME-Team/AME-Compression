@@ -60,44 +60,36 @@ make dev
 
 ## 🛠️ 開発とビルド
 
+必要なもの: Rust（`rust-toolchain.toml` のツールチェーン）、Node.js 22、Windows では WebView2（Windows 10/11 は標準で入っています）。
+
 ```bash
-# バックエンド
-uv sync --extra dev
+# 依存関係の取得
+npm ci
+npm ci --prefix frontend
 
-# フロントエンド
-cd frontend
-npm install
-npm run build
+# 開発（Tauri + Vite）
+npm run tauri dev
 
-# スタンドアロンビルド (PyInstaller を使用)
-
-# 非バンドルビルド（デフォルト — 実行時にシステムの FFmpeg を使用）
-uv run scripts/build.py
-
-# バンドルビルド（bin/ 内の FFmpeg バイナリを同梱）
-# 事前に bin/ ディレクトリに ffmpeg / ffprobe の実行ファイルを配置してください
-uv run scripts/build.py --with-ffmpeg
+# 配布物（NSIS インストーラーと MSI）
+# 出力: target/release/bundle/nsis / msi
+npm run tauri build
 ```
+
+FFmpeg は現状システムの `ffmpeg` / `ffprobe` を使います（同梱は #288 で対応予定）。
 
 ## 🧪 テスト
 
 ```bash
-# 全テストの実行
-uv run pytest
+# Rust（cargo-nextest）
+cargo nextest run --workspace
 
-# カバレッジレポート付きで実行
-uv run pytest --cov
-
-# リント・フォーマットチェック
-uv run ruff check
-uv run ruff format --check
-
-# 厳格な型チェック（warningも失敗扱い）
-uv run pyright --warnings
-
-# フロントエンドの厳格チェック
+# フロントエンド
+npm --prefix frontend run typecheck
 npm --prefix frontend run lint:strict
-npm --prefix frontend run format:check
+npm --prefix frontend run test
+
+# 静的解析（CI と同じ一括実行）
+pre-commit run --all-files
 ```
 
 ## 📄 ライセンス
