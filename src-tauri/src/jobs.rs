@@ -14,7 +14,7 @@ use std::time::Duration;
 use ame_core::bitrate::BitrateKbps;
 use ame_ffmpeg::encode::command_from_args;
 use ame_ffmpeg::{
-    AudioOptions, CancelToken, EncodeExit, ProgressUpdate, VideoCommand, VolumeGain,
+    AudioCommand, AudioOptions, CancelToken, EncodeExit, ProgressUpdate, VideoCommand, VolumeGain,
     build_audio_filter, parse_volume_gain, run_encode,
 };
 use ame_jobs::runner::{Encode, Job, ProgressSink, run_next};
@@ -69,6 +69,32 @@ pub struct VideoJobRequest {
     pub resolution: Option<String>,
 }
 
+/// One audio encode as the frontend describes it.
+#[derive(Debug, Clone, Deserialize)]
+pub struct AudioJobRequest {
+    /// Source file.
+    pub input: PathBuf,
+    /// Destination `.mp3`.
+    pub output: PathBuf,
+    /// Bitrate as the window sends it; `None` means the Python default.
+    pub bitrate: Option<String>,
+    /// Keep the source metadata; the Python model defaults to true.
+    pub keep_metadata: Option<bool>,
+    /// Volume setting exactly as the window sends it.
+    pub volume_gain_db: Option<String>,
+    /// Denoise level in `0.0..=1.0`.
+    pub denoise_level: Option<f32>,
+}
+
+/// Runs `FFmpeg` for one queued audio job.
+#[derive(Debug)]
+pub struct Mp3Encoder {
+    /// The encoder executable.
+    pub ffmpeg: PathBuf,
+    /// Window handle used to stream progress events.
+    pub app: AppHandle,
+}
+
 /// Emitted for every progress block the encoder reports.
 #[derive(Debug, Clone, Serialize)]
 pub struct JobProgress {
@@ -112,6 +138,21 @@ pub struct JobView {
     pub kind: String,
 }
 
+/// Turns the window's volume setting into decibels, or explains why not.
+fn resolve_gain(raw: Option<&str>) -> Result<Option<f32>, String> {
+    match raw.map(parse_volume_gain) {
+        None => Ok(None),
+        Some(None) => Err(
+            "音量の指定を読み取れませんでした。dB（例: 3dB）か乗数（例: 1.5）で指定してください。"
+                .to_owned(),
+        ),
+        Some(Some(VolumeGain::Auto)) => {
+            Err("音量の自動調整はまだ対応していません。dB か乗数を指定してください。".to_owned())
+        }
+        Some(Some(VolumeGain::Decibels(db) | VolumeGain::Multiplier(db))) => Ok(Some(db)),
+    }
+}
+
 /// Frees the output name this job reserved, on every exit path.
 struct OutputReservation(PathBuf);
 
@@ -130,6 +171,8 @@ pub struct FfmpegEncoder {
     pub app: AppHandle,
     /// Output size and target outcome, keyed by job id.
     pub results: Arc<parking_lot::Mutex<std::collections::HashMap<u64, JobResult>>>,
+    /// `video` or `audio` per job; pruned together with `results`.
+    pub kinds: Arc<parking_lot::Mutex<std::collections::HashMap<u64, String>>>,
 }
 
 /// What the encoder learned about a finished job.
@@ -176,6 +219,51 @@ impl FfmpegEncoder {
         .map_err(|error| error.to_string())
     }
 
+    /// Runs an audio job; the queue and the workers are shared with video.
+    fn encode_audio(
+        &self,
+        job: &Job,
+        cancel: &CancelToken,
+        _progress: ProgressSink<'_>,
+    ) -> JobOutcome {
+        let Some(request) = job.payload.downcast_ref::<AudioJobRequest>() else {
+            return JobOutcome::Failed("ジョブの内容を読み取れませんでした。".to_owned());
+        };
+        let gain = match resolve_gain(request.volume_gain_db.as_deref()) {
+            Ok(gain) => gain,
+            Err(message) => return JobOutcome::Failed(message),
+        };
+        // Python rewrites the extension to `.mp3` whatever the caller passed.
+        let output = request.output.with_extension("mp3");
+        let mut command = AudioCommand::new(
+            &self.ffmpeg,
+            &request.input,
+            &output,
+            request.bitrate.clone().unwrap_or_else(|| "192k".to_owned()),
+        );
+        command.keep_metadata = request.keep_metadata.unwrap_or(true);
+        command.filter = build_audio_filter(gain, request.denoise_level);
+
+        let args = command.args();
+        let Some(process) = command_from_args(&args) else {
+            return JobOutcome::Failed("FFmpeg の起動引数を組み立てられませんでした。".to_owned());
+        };
+        match run_encode(process, cancel, &mut |_update: ProgressUpdate| {}) {
+            Ok(outcome) => match outcome.exit {
+                EncodeExit::Finished(Some(0)) => {
+                    self.record_result(job.id.value(), &output, None);
+                    JobOutcome::Completed
+                }
+                EncodeExit::Cancelled => JobOutcome::Cancelled,
+                EncodeExit::Finished(_code) => JobOutcome::Failed(format!(
+                    "エンコードに失敗しました（{}）。",
+                    last_meaningful_line(&outcome.log)
+                )),
+            },
+            Err(error) => JobOutcome::Failed(error.to_string()),
+        }
+    }
+
     /// Records the produced size, and whether it stayed within the target.
     fn record_result(&self, id: u64, output: &PathBuf, target: Option<u64>) {
         let Ok(metadata) = std::fs::metadata(output) else {
@@ -205,6 +293,7 @@ impl FfmpegEncoder {
                 break;
             };
             let _removed = results.remove(&oldest);
+            let _dropped = self.kinds.lock().remove(&oldest);
         }
     }
 }
@@ -216,27 +305,15 @@ impl Encode for FfmpegEncoder {
     )]
     fn encode(&self, job: &Job, cancel: &CancelToken, progress: ProgressSink<'_>) -> JobOutcome {
         let Some(request) = job.payload.downcast_ref::<VideoJobRequest>() else {
-            return JobOutcome::Failed("ジョブの内容を読み取れませんでした。".to_owned());
+            return self.encode_audio(job, cancel, progress);
         };
 
         // Every early return below frees the name the window reserved.
         let _reservation = OutputReservation(request.output.clone());
 
-        let gain = match request.volume_gain_db.as_deref().map(parse_volume_gain) {
-            None => None,
-            Some(None) => {
-                return JobOutcome::Failed(
-                    "音量の指定を読み取れませんでした。dB（例: 3dB）か乗数（例: 1.5）で指定してください。"
-                        .to_owned(),
-                );
-            }
-            Some(Some(VolumeGain::Auto)) => {
-                return JobOutcome::Failed(
-                    "音量の自動調整はまだ対応していません。dB か乗数を指定してください。"
-                        .to_owned(),
-                );
-            }
-            Some(Some(VolumeGain::Decibels(db) | VolumeGain::Multiplier(db))) => Some(db),
+        let gain = match resolve_gain(request.volume_gain_db.as_deref()) {
+            Ok(gain) => gain,
+            Err(message) => return JobOutcome::Failed(message),
         };
 
         let mut command = VideoCommand::new(
@@ -467,6 +544,8 @@ pub struct AppJobs {
     workers: parking_lot::Mutex<Vec<thread::JoinHandle<()>>>,
     /// Output sizes, shared with the encoder.
     results: Arc<parking_lot::Mutex<std::collections::HashMap<u64, JobResult>>>,
+    /// `video` or `audio` per job, for the merged window list.
+    kinds: Arc<parking_lot::Mutex<std::collections::HashMap<u64, String>>>,
 }
 
 impl AppJobs {
@@ -482,14 +561,17 @@ impl AppJobs {
         deadline: Option<Duration>,
     ) -> Self {
         let results = Arc::new(parking_lot::Mutex::new(std::collections::HashMap::new()));
+        let kinds = Arc::new(parking_lot::Mutex::new(std::collections::HashMap::new()));
         Self {
             queue: Arc::new(Queue::new(max_concurrent, 32)),
             encoder: Arc::new(FfmpegEncoder {
                 ffmpeg,
                 app,
                 results: Arc::clone(&results),
+                kinds: Arc::clone(&kinds),
             }),
             results,
+            kinds,
             deadline,
             startup_error: parking_lot::Mutex::new(None),
             workers: parking_lot::Mutex::new(Vec::new()),
@@ -525,8 +607,23 @@ impl AppJobs {
             |name| name.to_string_lossy().into_owned(),
         );
         let id = self.queue.enqueue_with(label, Arc::new(request)).value();
+        let _previous = self.kinds.lock().insert(id, "video".to_owned());
         // A parked worker waits `IDLE_POLL` before looking again; waking it
         // here keeps a short job from idling for that long.
+        for worker in self.workers.lock().iter() {
+            worker.thread().unpark();
+        }
+        id
+    }
+
+    /// Accepts an audio job and returns its numeric id.
+    pub fn enqueue_audio(&self, request: AudioJobRequest) -> u64 {
+        let label = request.input.file_name().map_or_else(
+            || "audio".to_owned(),
+            |name| name.to_string_lossy().into_owned(),
+        );
+        let id = self.queue.enqueue_with(label, Arc::new(request)).value();
+        let _previous = self.kinds.lock().insert(id, "audio".to_owned());
         for worker in self.workers.lock().iter() {
             worker.thread().unpark();
         }
@@ -550,7 +647,12 @@ impl AppJobs {
                 state: describe_state(&job.state),
                 progress: job.progress,
                 cancel_requested: job.cancel_requested,
-                kind: "video".to_owned(),
+                kind: self
+                    .kinds
+                    .lock()
+                    .get(&job.id.value())
+                    .cloned()
+                    .unwrap_or_else(|| "video".to_owned()),
                 output_bytes: self
                     .results
                     .lock()
@@ -637,6 +739,20 @@ fn describe(id: ame_jobs::JobId, outcome: &JobOutcome) -> JobFinished {
 )]
 pub fn enqueue_video(state: State<'_, AppJobs>, request: VideoJobRequest) -> Result<u64, String> {
     Ok(state.enqueue(request))
+}
+
+/// Queues an audio encode in the native path.
+///
+/// # Errors
+///
+/// Returns a user-facing message when the state cannot be read.
+#[tauri::command]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Tauri injects commands by value"
+)]
+pub fn enqueue_audio(state: State<'_, AppJobs>, request: AudioJobRequest) -> Result<u64, String> {
+    Ok(state.enqueue_audio(request))
 }
 
 /// Cancels a queued or running job.

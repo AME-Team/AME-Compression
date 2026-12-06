@@ -103,3 +103,12 @@ def test_video_route_is_gone_in_the_desktop_build(
     response = client.post("/api/jobs/video", json={"input_path": "test.mp4"})
     assert response.status_code == 410
     assert response.get_json()["migrated_to"] == "enqueue_video"
+
+
+def test_audio_route_is_gone_in_the_desktop_build(
+    client: FlaskClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("AME_NATIVE_JOBS", "1")
+    response = client.post("/api/jobs/audio", json={"input_path": "test.m4a"})
+    assert response.status_code == 410
+    assert response.get_json()["migrated_to"] == "enqueue_audio"

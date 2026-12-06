@@ -87,6 +87,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             commands::send_notification,
             commands::set_theme_color,
             jobs::enqueue_video,
+            jobs::enqueue_audio,
             jobs::cancel_job,
             jobs::list_jobs,
             jobs::worker_error,

@@ -1,7 +1,7 @@
 import { strict as assert } from 'node:assert'
 import test from 'node:test'
 
-import { mapJobView, DESKTOP_ONLY_MESSAGE, isTauriRuntime } from './jobs.ts'
+import { audioOutputPath, mapJobView, DESKTOP_ONLY_MESSAGE, isTauriRuntime } from './jobs.ts'
 import type { JobView } from './jobs.ts'
 
 const view = (patch: Partial<JobView>): JobView => ({
@@ -61,4 +61,9 @@ void test('the browser build has no native queue', () => {
 void test('cancelling a Flask job is refused by the native adapter', async () => {
   const { cancelJob } = await import('./jobs.ts')
   await assert.rejects(cancelJob('42'), /ネイティブキューにありません/)
+})
+
+void test('the audio output name sits next to the input', () => {
+  assert.equal(audioOutputPath('/tmp/tone.m4a'), '/tmp/tone_compressed.mp3')
+  assert.equal(audioOutputPath('C:/clips/tone.wav'), 'C:/clips/tone_compressed.mp3')
 })

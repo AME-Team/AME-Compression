@@ -10,6 +10,7 @@
 //! `clippy.toml` forbids `std::process::Command::new` outside this crate, so no
 //! other module can start `FFmpeg` by accident.
 
+pub mod audio_command;
 pub mod cancel;
 pub mod command;
 pub mod encode;
@@ -20,6 +21,7 @@ pub mod progress;
 pub mod runner;
 pub mod tail;
 
+pub use audio_command::{AudioCommand, MP3_BITRATE_MAX, MP3_BITRATE_MIN, MP3_CODEC};
 pub use cancel::CancelToken;
 pub use command::{AudioOptions, VideoCommand, VolumeGain, build_audio_filter, parse_volume_gain};
 pub use encode::{EncodeExit, EncodeOutcome, run as run_encode};
