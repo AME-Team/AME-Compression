@@ -23,6 +23,7 @@ permissions:
   contents: read
 
 jobs:
+  frontend:
     name: frontend tests (node --test)
     runs-on: ubuntu-24.04
     timeout-minutes: 10
