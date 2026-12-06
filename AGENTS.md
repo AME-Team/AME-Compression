@@ -28,8 +28,8 @@
 | **リポジトリ**             | `tarminjapan/amecompression`                                           |
 | **ライセンス**             | MIT                                                                    |
 | **Rust バージョン**        | 1.100.1（`rust-toolchain.toml` で固定）                                |
-| **Python バージョン**      | >= 3.12（移行完了までの保守のみ。新機能は Rust 側に実装する）          |
-| **パッケージマネージャー** | `cargo` (Rust), `npm` (フロントエンド), `uv` (Python・保守のみ)        |
+| **Rust ツールチェーン**    | `rust-toolchain.toml` に固定（Windows x64のみ）                        |
+| **パッケージマネージャー** | `cargo` (Rust), `npm` (フロントエンド)                                 |
 
 ---
 
@@ -51,36 +51,31 @@ AmeCompression/
 │   │       └── target.rs      #   目標サイズ → 2 パスビットレート予算
 │   ├── ffmpeg/                # Phase 2 で追加（ffprobe / progress / cancel / encode）
 │   └── jobs/                  # ジョブキューの状態機械（同時実行数・状態遷移・履歴）
-├── src-tauri/                 # Tauri 2 シェル（#[tauri::command]、Python sidecar、設定）
+├── src-tauri/                 # Tauri 2 シェル（#[tauri::command]、ジョブ、設定、FFmpeg解決）
 │   └── binaries/              #   最小構成 FFmpeg（sidecar, Phase 4）
 ├── frontend/                  # React + TypeScript + Vite + Tailwind（UI は維持）
 │   └── src/
 │       ├── components/        #   Layout, Sidebar, FloatingBar, ProgressPanel
 │       ├── views/             #   MediaView, SettingsView
-│       ├── hooks/             #   useJobs（Phase 2 で invoke / イベントへ移行）
-│       ├── services/          #   api.ts（Phase 2 で @tauri-apps/api へ移行）
+│       ├── hooks/             #   useJobs（invoke / イベント購読）
+│       ├── services/          #   @tauri-apps/api のコマンド呼び出し
 │       ├── types/             #   TypeScript 型定義（ts-rs で生成予定）
 │       ├── i18n/              #   en.json, ja.json
 │       └── profiles.ts        #   圧縮プロファイルプリセット
-├── backend/                   # Python + Flask（移行完了まで保守のみ・新機能禁止）
-├── tests/                     # pytest（移行完了まで保守のみ）
 ├── scripts/                   # ビルド＆ユーティリティ（抑制コメント検査を含む）
 ├── documents/                 # 移行ガイド、仕様書
 └── AGENTS.md                  # ← 現在地
 ```
 
-### 2.1 移行ステータスと移行中のルール（#289）
+### 2.1 構成（#289 移行完了）
 
-`Electron + Flask` から `Tauri 2 + Rust`（Windows x64専用）への移行中です。現在のフェーズと、移行中に守るルールは次のとおりです。
+`Tauri 2 + Rust`（Windows x64専用）で動きます。Pythonバックエンド・Flask・Electron・PyInstallerは削除済みで、ジョブ実行・解析・設定はすべてRust側のコマンドです。FFmpeg（BtbNのLGPLビルド）はインストーラーに同梱し、`src-tauri/src/ffmpeg.rs` が `AME_FFMPEG_DIR` → 同梱 → exe隣 → `PATH` の順で解決します。
 
-- **Phase 1（進行中）:** Cargo workspaceと #290の品質ゲート、`AGENTS.md` の更新、`src-tauri/` の追加、Electronの削除。Pythonバックエンドはsidecarとして起動してよい。
-- **Phase 2:** `crates/ffmpeg`（sidecar解決、FFprobe JSON、`-progress pipe:1`、キャンセル、末尾ログ）と `src-tauri` のジョブキュー・設定・進捗イベント。フロントエンドを `invoke` / イベントへ切り替える。Rust側のジョブ実行（`enqueue_video` / `cancel_job` / `list_jobs`）は実装済みだが、**フロントはPhase 3までFlask経路のまま**（二重実行を避けるため）。
-- **Phase 3:** `size_target` / `ffmpeg` / `analyzer` / `volume` / `video` / `audio` を `crates/core` / `crates/ffmpeg` へ移植し、pytestのケースをRustのテストへ移す。FFmpegコマンドはPython版とのスナップショットテストで一致を確認する。
-- **Phase 4:** Pythonバックエンド・PyInstaller・Electronを削除し、CIをRust + フロントエンド構成へ切り替える。#288の最小FFmpegを同梱したNSIS / MSIインストーラーを作る。
+残タスクは #288（同梱FFmpegのサイズ削減）、#306（字幕の単一/2パス整合）、#320（`jobs.rs` の未殺し変異）です。
 
 移行中のルール：
 
-- **新機能は Rust 側（`crates/*` または `src-tauri`）に実装する。** Pythonバックエンドは移行完了までの保守（バグ修正・#287のような移行前提の修正）のみ。
+- **すべての機能は Rust 側（`crates/*` または `src-tauri`）に実装する。** Pythonバックエンドは存在しない。
 - **Rust コードは #290 のゲートをすべて通過させる。** 最初のコードから例外を作らない（`#[allow]` 禁止、`#[expect]` は `reason` 必須）。
 - Windows以外のOS分岐（`#[cfg(target_os = ...)]`、`process.platform`）を持ち込まない。WebViewはWebView2のみを前提にする。
 - `AGENTS.md` のフェーズ表記は、各フェーズの完了時に同じPRで更新する。

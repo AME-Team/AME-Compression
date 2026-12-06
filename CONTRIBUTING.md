@@ -20,7 +20,8 @@ git clone https://github.com/tarminjapan/AmeCompression.git
 cd AmeCompression
 
 # 依存関係のインストール
-uv sync --extra dev
+npm ci
+npm ci --prefix frontend
 
 # pre-commit フックのインストール (任意ですが推奨します)
 # post-commit フックは AI レビューの streak リセットに必須です
