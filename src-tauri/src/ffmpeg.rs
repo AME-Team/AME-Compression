@@ -68,6 +68,8 @@ fn exe_dir() -> Option<PathBuf> {
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
     use super::{FFMPEG, exe_name, tool_path};
 
     #[test]
