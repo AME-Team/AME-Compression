@@ -2,13 +2,10 @@
 
 use std::path::PathBuf;
 
-use serde::Serialize;
 use tauri::window::Color;
-use tauri::{AppHandle, Manager, State, Theme, WebviewWindow};
+use tauri::{AppHandle, Theme, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_notification::NotificationExt;
-
-use crate::backend::{API_PORT, API_URL, BackendState};
 
 /// Project root the Python sidecar runs in.
 #[derive(Debug, Clone)]
@@ -17,68 +14,8 @@ pub struct AppPaths {
     pub root: PathBuf,
 }
 
-/// Backend status returned to the renderer.
-#[derive(Debug, Clone, Serialize)]
-pub struct BackendStatus {
-    /// Whether the child process is alive.
-    pub running: bool,
-    /// Whether the API port answers a connection.
-    pub healthy: bool,
-    /// Port the backend listens on.
-    pub port: u16,
-    /// Last start error, if the most recent start failed.
-    pub error: Option<String>,
-}
-
 /// File extensions offered by the media picker.
 const MEDIA_EXTENSIONS: &[&str] = &["mp4", "mkv", "avi", "mov", "mp3", "wav", "flac", "m4a"];
-
-/// Returns the API base URL used by the renderer.
-#[tauri::command]
-#[must_use]
-pub const fn get_api_url() -> &'static str {
-    API_URL
-}
-
-/// Returns the current backend status.
-#[tauri::command]
-#[must_use]
-pub async fn get_backend_status(app: AppHandle) -> BackendStatus {
-    let (running, error) = {
-        let state = app.state::<BackendState>();
-        (state.running(), state.last_error())
-    };
-    // The TCP probe blocks for up to HEALTH_TIMEOUT, so it must not run on the
-    // UI thread that owns a synchronous command.
-    let healthy = tauri::async_runtime::spawn_blocking(BackendState::healthy)
-        .await
-        .unwrap_or(false);
-    BackendStatus {
-        running,
-        healthy,
-        port: API_PORT,
-        error,
-    }
-}
-
-/// Stops and restarts the Python backend.
-///
-/// # Errors
-///
-/// Returns a user-facing message when the process cannot be spawned.
-#[tauri::command]
-#[expect(
-    clippy::needless_pass_by_value,
-    reason = "Tauri injects command arguments by value"
-)]
-pub fn restart_backend(app: AppHandle, state: State<'_, BackendState>) -> Result<(), String> {
-    let paths = app.state::<AppPaths>();
-    state.stop();
-    state.start(
-        paths.root.as_path(),
-        ame_core::shell::runtime_config(cfg!(debug_assertions)),
-    )
-}
 
 /// File filters for the media picker.
 fn media_filters(app: &AppHandle) -> tauri_plugin_dialog::FileDialogBuilder<tauri::Wry> {

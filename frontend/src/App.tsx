@@ -8,18 +8,12 @@ import type { MediaProfile } from './profiles'
 import type { AppSettings } from './types'
 import SettingsView from './views/SettingsView'
 import FloatingBar from './components/FloatingBar'
-import ConfirmModal from './components/ConfirmModal'
 import ToastProvider from './components/ToastProvider'
 import CommandPalette from './components/CommandPalette'
 import { useJobs } from './hooks/useJobs'
-import { api, initializeApi, refreshApiUrl } from './services/api'
+import { api, initializeApi } from './services/api'
 import { loadNativeSettings } from './services/settings'
-import {
-  onBackendCrashed,
-  recoverBackend,
-  respondBackendCrash,
-  waitForBackend,
-} from './services/desktop'
+import {} from './services/desktop'
 import {
   useTheme,
   useAccentColor,
@@ -32,28 +26,6 @@ import {
 } from './hooks/useTheme'
 import './App.css'
 
-interface BackendErrorState {
-  open: boolean
-  title: string
-  message: string
-  variant: 'warning' | 'danger' | 'info'
-  confirmLabel: string
-  cancelLabel: string
-  showCancel: boolean
-  onConfirm: (() => void) | null
-}
-
-const INITIAL_BACKEND_ERROR: BackendErrorState = {
-  open: false,
-  title: '',
-  message: '',
-  variant: 'danger',
-  confirmLabel: '',
-  cancelLabel: '',
-  showCancel: false,
-  onConfirm: null,
-}
-
 function App(): React.JSX.Element {
   const { i18n, t } = useTranslation()
   const [activeView, setActiveView] = useState('media')
@@ -61,7 +33,6 @@ function App(): React.JSX.Element {
   const { jobs, cancelJob } = useJobs()
   const [dismissedJobIds, setDismissedJobIds] = useState<Set<string>>(new Set())
   const mediaViewRef = useRef<MediaViewHandle>(null)
-  const [backendError, setBackendError] = useState<BackendErrorState>(INITIAL_BACKEND_ERROR)
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false)
   // 初期値は localStorage の保存値から lazy に読み込む（index.html の FOUC 防止
   // スクリプトと一致させる）。バックエンド取得完了後に保存済み設定で上書きされる。
@@ -181,56 +152,6 @@ function App(): React.JSX.Element {
   }, [i18n])
 
   useEffect(() => {
-    const cleanup = onBackendCrashed(() => {
-      setBackendError({
-        open: true,
-        title: t('errors.backend_crash_title'),
-        message: t('errors.backend_crash_message'),
-        variant: 'danger',
-        confirmLabel: t('common.restart'),
-        cancelLabel: t('common.exit'),
-        showCancel: true,
-        onConfirm: () => {
-          setBackendError(INITIAL_BACKEND_ERROR)
-          void (async () => {
-            try {
-              await recoverBackend()
-            } catch (error) {
-              console.error('Failed to restart the backend', error)
-              setBackendError({
-                open: true,
-                title: t('errors.backend_restart_failed_title'),
-                message: t('errors.backend_restart_failed_message'),
-                variant: 'danger',
-                confirmLabel: t('common.exit'),
-                cancelLabel: '',
-                showCancel: false,
-                onConfirm: () => {
-                  setBackendError(INITIAL_BACKEND_ERROR)
-                  respondBackendCrash('exit')
-                },
-              })
-              return
-            }
-            // The URL is a derived value: a failed refresh is not a failed restart.
-            if (await waitForBackend()) {
-              try {
-                await refreshApiUrl()
-              } catch (error) {
-                console.error('Failed to refresh the API URL', error)
-              }
-            }
-          })()
-        },
-      })
-    })
-
-    return () => {
-      cleanup()
-    }
-  }, [t])
-
-  useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent): void => {
       if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
         e.preventDefault()
@@ -339,22 +260,6 @@ function App(): React.JSX.Element {
         }}
         onApplyDefaults={() => {
           mediaViewRef.current?.applyDefaults()
-        }}
-      />
-      <ConfirmModal
-        open={backendError.open}
-        title={backendError.title}
-        message={backendError.message}
-        confirmLabel={backendError.confirmLabel}
-        cancelLabel={backendError.cancelLabel}
-        variant={backendError.variant}
-        showCancel={backendError.showCancel}
-        onConfirm={backendError.onConfirm ?? (() => undefined)}
-        onCancel={() => {
-          if (backendError.showCancel) {
-            respondBackendCrash('exit')
-          }
-          setBackendError(INITIAL_BACKEND_ERROR)
         }}
       />
     </ToastProvider>
