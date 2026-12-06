@@ -171,6 +171,8 @@ pub struct FfmpegEncoder {
     pub app: AppHandle,
     /// Output size and target outcome, keyed by job id.
     pub results: Arc<parking_lot::Mutex<std::collections::HashMap<u64, JobResult>>>,
+    /// `video` or `audio` per job; pruned together with `results`.
+    pub kinds: Arc<parking_lot::Mutex<std::collections::HashMap<u64, String>>>,
 }
 
 /// What the encoder learned about a finished job.
@@ -543,7 +545,7 @@ pub struct AppJobs {
     /// Output sizes, shared with the encoder.
     results: Arc<parking_lot::Mutex<std::collections::HashMap<u64, JobResult>>>,
     /// `video` or `audio` per job, for the merged window list.
-    kinds: parking_lot::Mutex<std::collections::HashMap<u64, String>>,
+    kinds: Arc<parking_lot::Mutex<std::collections::HashMap<u64, String>>>,
 }
 
 impl AppJobs {
@@ -559,15 +561,17 @@ impl AppJobs {
         deadline: Option<Duration>,
     ) -> Self {
         let results = Arc::new(parking_lot::Mutex::new(std::collections::HashMap::new()));
+        let kinds = Arc::new(parking_lot::Mutex::new(std::collections::HashMap::new()));
         Self {
             queue: Arc::new(Queue::new(max_concurrent, 32)),
             encoder: Arc::new(FfmpegEncoder {
                 ffmpeg,
                 app,
                 results: Arc::clone(&results),
+                kinds: Arc::clone(&kinds),
             }),
             results,
-            kinds: parking_lot::Mutex::new(std::collections::HashMap::new()),
+            kinds,
             deadline,
             startup_error: parking_lot::Mutex::new(None),
             workers: parking_lot::Mutex::new(Vec::new()),
