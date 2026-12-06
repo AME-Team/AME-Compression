@@ -22,11 +22,12 @@ ENCODERS=(libsvtav1 libmp3lame aac pcm_s16le)
 
 # Demuxers and muxers cover every input and the two allowed outputs.
 DEMUXERS=(mov matroska avi flv mpegts asf wav flac mp3 ape ogg)
-MUXERS=(mp4 matroska ipod mp3 wav)
+MUXERS=(mp4 matroska ipod mp3 wav null)
 
 # Filters used by the audio and video command builders.
 FILTERS=(
   scale crop pad fps setpts format aformat null
+  transpose hflip vflip
   volume afftdn volumedetect aresample anull
 )
 
@@ -49,8 +50,7 @@ configure() {
     --enable-muxer="$(IFS=,; echo "${MUXERS[*]}")" \
     --enable-filter="$(IFS=,; echo "${FILTERS[*]}")" \
     --enable-parser="$(IFS=,; echo "${PARSERS[*]}")" \
-    --arch=x86_64 --target-os=mingw32 --cross-prefix="" \
-    --pkg-config-flags=--static
+    --arch=x86_64 --target-os=mingw32 --cross-prefix=""
 }
 
 build_src() {

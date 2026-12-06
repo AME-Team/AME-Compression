@@ -69,7 +69,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           New-Item -ItemType Directory -Force -Path out | Out-Null
           Copy-Item ffmpeg/ffmpeg.exe, ffmpeg/ffprobe.exe out/
-          Copy-Item ffmpeg/bin/*.dll out/ -ErrorAction SilentlyContinue
+          Copy-Item ffmpeg/*.dll out/
           if (-not (Test-Path out/ffprobe.exe)) { throw 'ffprobe.exe was not produced' }
           $ffmpeg = 'out/ffmpeg.exe'
           $version = (& $ffmpeg -hide_banner -version | Out-String)
@@ -79,11 +79,11 @@ jobs:
             if (-not ($encoders -match "\s$codec\s")) { throw "encoder is missing: $codec" }
           }
           $filters = (& $ffmpeg -hide_banner -filters 2>&1 | Out-String)
-          foreach ($filter in @('volumedetect', 'afftdn', 'volume', 'scale', 'crop', 'aresample')) {
+          foreach ($filter in @('volumedetect', 'afftdn', 'volume', 'scale', 'crop', 'aresample', 'transpose', 'hflip', 'vflip')) {
             if (-not ($filters -match "\s$filter\s")) { throw "filter is missing: $filter" }
           }
           $muxers = (& $ffmpeg -hide_banner -muxers 2>&1 | Out-String)
-          foreach ($muxer in @('mp4', 'matroska', 'mp3', 'ipod')) {
+          foreach ($muxer in @('mp4', 'matroska', 'mp3', 'ipod', 'null')) {
             if (-not ($muxers -match "\s$muxer\s")) { throw "muxer is missing: $muxer" }
           }
           & out/ffprobe.exe -hide_banner -version | Out-Null
