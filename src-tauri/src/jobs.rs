@@ -157,8 +157,9 @@ fn resolve_gain(raw: Option<&str>, input: &std::path::Path) -> Result<Option<f32
 
 /// Runs `volumedetect` and returns the recommended gain, if it can be read.
 #[expect(
+    clippy::as_conversions,
     clippy::cast_possible_truncation,
-    reason = "a volume gain is a small number of decibels"
+    reason = "a volume gain is a small number of decibels, far inside f32"
 )]
 fn measure_gain(input: &std::path::Path) -> Option<f32> {
     let args: Vec<std::ffi::OsString> = vec![
