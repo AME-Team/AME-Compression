@@ -72,6 +72,7 @@ fn probe(path: &Path) -> Result<MediaProbe, String> {
 /// Metadata as the window's analysis panel expects it.
 #[expect(
     clippy::as_conversions,
+    clippy::cast_precision_loss,
     reason = "durations are far below the 2^52 where f64 is still exact"
 )]
 fn metadata_of(probe: &MediaProbe, path: &Path) -> Value {
@@ -147,6 +148,16 @@ pub fn analyze_quality(path: String) -> Result<QualityView, String> {
     })
 }
 
+/// Truncates a bitrate to whole kilobits, the way Python's `//` does.
+fn whole_kilobits(bit_rate: u64) -> u32 {
+    #[expect(
+        clippy::integer_division,
+        reason = "Python floors the source bitrate to whole kbps"
+    )]
+    let kbps = bit_rate / 1000;
+    u32::try_from(kbps).unwrap_or(u32::MAX)
+}
+
 /// Recommends an MP3 bitrate for an audio file.
 ///
 /// # Errors
@@ -190,7 +201,7 @@ pub fn analyze_audio_quality(path: String) -> Result<AudioQualityView, String> {
             metadata,
         });
     };
-    let source_kbps = u32::try_from(bit_rate / 1000).unwrap_or(u32::MAX);
+    let source_kbps = whole_kilobits(bit_rate);
     let recommended = recommended_mp3_bitrate(source_kbps);
     Ok(AudioQualityView {
         status: "success".to_owned(),

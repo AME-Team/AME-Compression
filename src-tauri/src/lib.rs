@@ -1,7 +1,7 @@
 //! Tauri application shell for `AmeCompression`.
 
 pub mod analysis;
-mod backend;
+pub mod backend;
 pub mod commands;
 pub mod jobs;
 pub mod probe;
