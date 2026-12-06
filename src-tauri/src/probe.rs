@@ -16,8 +16,8 @@ use serde::Serialize;
 pub struct ProbeView {
     /// `video` or `audio`, matching the window's `MediaInfo.type`.
     pub r#type: String,
-    /// Container duration **in seconds**, as the window expects.
-    pub duration: f64,
+    /// Container duration **in seconds**; `None` when the file has none.
+    pub duration: Option<f64>,
     /// Width of the first video stream.
     pub width: Option<u32>,
     /// Height of the first video stream.
@@ -77,28 +77,52 @@ pub fn probe_media(path: String) -> Result<ProbeView, String> {
         .map_err(|error| format!("動画の情報を読み取れませんでした（{error}）。"))?;
     let video = probe.video.as_ref();
     let audio = probe.audio.as_ref();
+    // Python prefers the stream's own figure, then the container's, and only
+    // then estimates from the file size; the flag tells the window which.
+    let bit_rate = video
+        .and_then(|stream| stream.bit_rate)
+        .map(|value| (Some(value), false))
+        .or_else(|| probe.bit_rate.map(|value| (Some(value), true)))
+        .unwrap_or_else(|| {
+            let size = probe.size_bytes;
+            let seconds = probe
+                .duration_ms
+                .map(|millis| Duration::from_millis(millis).as_secs_f64());
+            match (size, seconds) {
+                (Some(bytes), Some(seconds)) if seconds > 0.0 => {
+                    let bits = bytes.saturating_mul(8);
+                    let rate = bits
+                        .to_string()
+                        .parse::<f64>()
+                        .map_or(0.0, |value| value / seconds);
+                    (
+                        Some(rate.round().to_string().parse::<u64>().unwrap_or(0)),
+                        true,
+                    )
+                }
+                _ => (None, false),
+            }
+        });
     Ok(ProbeView {
         r#type: if video.is_some() { "video" } else { "audio" }.to_owned(),
         // The window works in seconds; handing it milliseconds would make the
         // target-size bitrate a thousand times too small.
+        // A missing duration must stay missing: it is the denominator of the
+        // target-size bitrate, so `0` would silently produce nonsense.
         duration: probe
             .duration_ms
-            .map_or(0.0, |millis| Duration::from_millis(millis).as_secs_f64()),
+            .map(|millis| Duration::from_millis(millis).as_secs_f64()),
         width: video.map(|stream| stream.width),
         height: video.map(|stream| stream.height),
         fps: video.and_then(|stream| stream.frame_rate),
-        bit_rate: probe
-            .bit_rate
-            .or_else(|| audio.and_then(|stream| stream.bit_rate)),
+        bit_rate: bit_rate.0,
+        bit_rate_estimated: bit_rate.1,
         bit_depth: video.and_then(|stream| stream.pixel_format.as_deref().map(bit_depth)),
         pix_fmt: video.and_then(|stream| stream.pixel_format.clone()),
         codec_name: video
             .map(|stream| stream.codec.clone())
             .or_else(|| audio.map(|stream| stream.codec.clone())),
         profile: video.and_then(|stream| stream.profile.clone()),
-        // The window shows a note when this is true; the Rust probe never
-        // estimates, so it stays false until a fallback exists.
-        bit_rate_estimated: false,
         sample_rate: audio.and_then(|stream| stream.sample_rate),
         channels: audio.and_then(|stream| stream.channels),
         size_bytes: probe.size_bytes,

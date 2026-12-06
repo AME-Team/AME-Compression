@@ -357,7 +357,7 @@ def _parse_audio_probe_output(output: str) -> dict[str, Any]:
     """
     info: dict[str, Any] = {
         "duration": None,
-        "bitrate": None,
+        "bit_rate": None,
         "sample_rate": None,
         "channels": None,
     }
@@ -370,7 +370,7 @@ def _parse_audio_probe_output(output: str) -> dict[str, Any]:
     if streams:
         stream = streams[0]
         for key, field in (
-            ("bitrate", "bit_rate"),
+            ("bit_rate", "bit_rate"),
             ("sample_rate", "sample_rate"),
             ("channels", "channels"),
         ):
@@ -419,7 +419,7 @@ def get_audio_info(audio_path: str | Path, ffprobe_path: str = "ffprobe") -> dic
 
     info: dict[str, Any] = {
         "duration": None,
-        "bitrate": None,
+        "bit_rate": None,
         "sample_rate": None,
         "channels": None,
     }
@@ -699,7 +699,7 @@ def get_audio_info_safe(
 
     info: dict[str, Any] = {
         "duration": None,
-        "bitrate": None,
+        "bit_rate": None,
         "sample_rate": None,
         "channels": None,
     }

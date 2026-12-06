@@ -40,6 +40,8 @@ pub struct VideoStream {
     pub frame_rate: Option<f64>,
     /// Profile name `ffprobe` reported, e.g. `High` or `Constrained Baseline`.
     pub profile: Option<String>,
+    /// Stream bitrate in bits per second, when the stream reports one.
+    pub bit_rate: Option<u64>,
 }
 
 /// First audio stream of the file.
@@ -93,6 +95,8 @@ struct RawStream {
     profile: Option<String>,
     /// Stream bitrate, as a decimal string.
     bit_rate: Option<String>,
+    /// Stream duration, as a decimal string.
+    duration: Option<String>,
     /// Rational average frame rate, e.g. `30000/1001`.
     avg_frame_rate: Option<String>,
     /// Rational base frame rate, used when the average is unusable.
@@ -147,12 +151,25 @@ pub fn parse_probe(json: &str) -> Result<MediaProbe, FfmpegError> {
         .transpose()?;
 
     Ok(MediaProbe {
-        duration_ms: parse_duration(
-            document
-                .format
-                .as_ref()
-                .and_then(|format| format.duration.as_deref()),
-        ),
+        duration_ms: video
+            .as_ref()
+            .and_then(|_| {
+                document
+                    .streams
+                    .iter()
+                    .find(|stream| {
+                        stream.codec_type.as_deref() == Some("video") && !stream.is_cover_art()
+                    })
+                    .and_then(|stream| parse_duration(stream.duration.as_deref()))
+            })
+            .or_else(|| {
+                parse_duration(
+                    document
+                        .format
+                        .as_ref()
+                        .and_then(|format| format.duration.as_deref()),
+                )
+            }),
         video,
         audio,
         bit_rate: parse_u64_field(
@@ -220,15 +237,16 @@ fn video_stream(raw: &RawStream) -> Result<VideoStream, FfmpegError> {
         width,
         height,
         pixel_format: raw.pix_fmt.clone(),
-        // The average rate is the one to show: on VFR files ffmpeg reports the
-        // base rate (e.g. 15/1) while the real average is 900/59, and the
-        // snapshots compare against the average.
+        // Python reads the real rate first and only falls back to the average,
+        // and the two differ on VFR files (10 vs 10.112) and on raw streams
+        // (60 vs 25); `max_fps` clamps against this value.
         frame_rate: raw
-            .avg_frame_rate
+            .r_frame_rate
             .as_deref()
             .and_then(parse_frame_rate)
-            .or_else(|| raw.r_frame_rate.as_deref().and_then(parse_frame_rate)),
+            .or_else(|| raw.avg_frame_rate.as_deref().and_then(parse_frame_rate)),
         profile: raw.profile.clone(),
+        bit_rate: parse_u64_field(raw.bit_rate.as_deref()),
     })
 }
 
@@ -462,7 +480,9 @@ mod tests {
     }
 
     #[test]
-    fn the_average_frame_rate_wins_over_the_base_rate() {
+    fn the_real_frame_rate_wins_over_the_average() {
+        // Python reads `r_frame_rate` (analyzer._parse_fps); the average would
+        // report 15.25 here and 10.112 on the VFR fixture instead of 10.
         let json = r#"{"streams": [{"codec_type": "video", "codec_name": "h264", "width": 1280,
             "height": 720, "avg_frame_rate": "900/59", "r_frame_rate": "15/1"}]}"#;
 
@@ -472,7 +492,7 @@ mod tests {
             .video
             .and_then(|video| video.frame_rate)
             .expect("a rate");
-        assert!((rate - 15.25).abs() < 0.01, "rate was {rate}");
+        assert!((rate - 15.0).abs() < 0.01, "rate was {rate}");
     }
 
     #[test]
