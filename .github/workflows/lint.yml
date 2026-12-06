@@ -77,8 +77,13 @@ jobs:
           key: pre-commit-${{ runner.os }}-${{ hashFiles('.pre-commit-config.yaml') }}
 
       - name: Run pre-commit on all files
-        run: |
-          pre-commit run --all-files --show-diff-on-failure --color=always
+        env:
+          # The three AME review hooks need the reviewer package, which came
+          # from the deleted Python project. CI never has staged changes, so
+          # they had nothing to review here anyway; PR review runs in the
+          # review workflows.
+          SKIP: ai-skip-guard,ai-precommit-review,ai-review-state-reset
+        run: pre-commit run --all-files --show-diff-on-failure --color=always
 
   # ---------------------------------------------------------------------------
   # commitlint — verify every commit in the PR follows Conventional Commits
