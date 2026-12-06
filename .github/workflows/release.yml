@@ -65,8 +65,8 @@ jobs:
           $zip = Join-Path $env:RUNNER_TEMP 'ffmpeg.zip'
           # Pinned tag: 'latest' is a moving ref and SVT-AV1 versions change
           # the output size by double digits.
-          $url = 'https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-12-05-12-43/ffmpeg-n8.1.4-3-gdda796fddf-win64-lgpl-8.1.zip'
-          $expected = 'f4cc5ac77813c3979563b7416f808f2b4cc55236cb969d5a535ab8d787ef79fc'
+          $url = 'https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-12-05-12-43/ffmpeg-n8.1.4-3-gdda796fddf-win64-lgpl-shared-8.1.zip'
+          $expected = 'c23b5bc8b4da3f48779d358ea01f670d42ab00e13905cc439209c57b62017618'
           Invoke-WebRequest -Uri $url -OutFile $zip
           $actual = (Get-FileHash -Algorithm SHA256 -Path $zip).Hash.ToLower()
           if ($actual -ne $expected) {
@@ -74,12 +74,12 @@ jobs:
           }
           Expand-Archive -Path $zip -DestinationPath $env:RUNNER_TEMP -Force
           New-Item -ItemType Directory -Force -Path src-tauri/binaries | Out-Null
-          Get-ChildItem $env:RUNNER_TEMP -Recurse -Filter ffmpeg.exe |
-            Select-Object -First 1 |
-            Copy-Item -Destination src-tauri/binaries/ffmpeg.exe
-          Get-ChildItem $env:RUNNER_TEMP -Recurse -Filter ffprobe.exe |
-            Select-Object -First 1 |
-            Copy-Item -Destination src-tauri/binaries/ffprobe.exe
+          # The shared build keeps one copy of each library: ffmpeg.exe and
+          # ffprobe.exe link against the DLLs that sit beside them.
+          $bin = Get-ChildItem $env:RUNNER_TEMP -Recurse -Directory -Filter bin |
+            Select-Object -First 1
+          Copy-Item (Join-Path $bin.FullName '*.exe') src-tauri/binaries/
+          Copy-Item (Join-Path $bin.FullName '*.dll') src-tauri/binaries/
 
       # `beforeBuildCommand` in tauri.conf.json builds the frontend, so this
       # step also produces the assets the webview embeds.
