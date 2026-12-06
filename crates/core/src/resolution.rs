@@ -157,9 +157,22 @@ mod parse_tests {
     use super::parse_resolution;
 
     #[test]
-    fn a_preset_name_becomes_a_box() {
-        assert_eq!(parse_resolution("720p"), Some((1280, 720)));
-        assert_eq!(parse_resolution("1080P"), Some((1920, 1080)));
+    fn every_preset_maps_to_the_box_the_picker_offers() {
+        for (text, expected) in [
+            ("2160p", (3840, 2160)),
+            ("1440p", (2560, 1440)),
+            ("1080p", (1920, 1080)),
+            ("720p", (1280, 720)),
+            ("480p", (854, 480)),
+            ("360p", (640, 360)),
+        ] {
+            assert_eq!(parse_resolution(text), Some(expected), "{text}");
+        }
+        assert_eq!(
+            parse_resolution("1080P"),
+            Some((1920, 1080)),
+            "the picker's value is matched case-insensitively"
+        );
     }
 
     #[test]
