@@ -227,15 +227,16 @@ impl FfmpegEncoder {
         let Some(request) = job.payload.downcast_ref::<AudioJobRequest>() else {
             return JobOutcome::Failed("ジョブの内容を読み取れませんでした。".to_owned());
         };
-        let _reservation = OutputReservation(request.output.clone());
         let gain = match resolve_gain(request.volume_gain_db.as_deref()) {
             Ok(gain) => gain,
             Err(message) => return JobOutcome::Failed(message),
         };
+        // Python rewrites the extension to `.mp3` whatever the caller passed.
+        let output = request.output.with_extension("mp3");
         let mut command = AudioCommand::new(
             &self.ffmpeg,
             &request.input,
-            &request.output,
+            &output,
             request.bitrate.clone().unwrap_or_else(|| "192k".to_owned()),
         );
         command.keep_metadata = request.keep_metadata.unwrap_or(true);
@@ -248,7 +249,7 @@ impl FfmpegEncoder {
         match run_encode(process, cancel, &mut |_update: ProgressUpdate| {}) {
             Ok(outcome) => match outcome.exit {
                 EncodeExit::Finished(Some(0)) => {
-                    self.record_result(job.id.value(), &request.output, None);
+                    self.record_result(job.id.value(), &output, None);
                     JobOutcome::Completed
                 }
                 EncodeExit::Cancelled => JobOutcome::Cancelled,
@@ -290,6 +291,7 @@ impl FfmpegEncoder {
                 break;
             };
             let _removed = results.remove(&oldest);
+            let _dropped = self.kinds.lock().remove(&oldest);
         }
     }
 }
@@ -307,21 +309,9 @@ impl Encode for FfmpegEncoder {
         // Every early return below frees the name the window reserved.
         let _reservation = OutputReservation(request.output.clone());
 
-        let gain = match request.volume_gain_db.as_deref().map(parse_volume_gain) {
-            None => None,
-            Some(None) => {
-                return JobOutcome::Failed(
-                    "音量の指定を読み取れませんでした。dB（例: 3dB）か乗数（例: 1.5）で指定してください。"
-                        .to_owned(),
-                );
-            }
-            Some(Some(VolumeGain::Auto)) => {
-                return JobOutcome::Failed(
-                    "音量の自動調整はまだ対応していません。dB か乗数を指定してください。"
-                        .to_owned(),
-                );
-            }
-            Some(Some(VolumeGain::Decibels(db) | VolumeGain::Multiplier(db))) => Some(db),
+        let gain = match resolve_gain(request.volume_gain_db.as_deref()) {
+            Ok(gain) => gain,
+            Err(message) => return JobOutcome::Failed(message),
         };
 
         let mut command = VideoCommand::new(
@@ -613,7 +603,7 @@ impl AppJobs {
             |name| name.to_string_lossy().into_owned(),
         );
         let id = self.queue.enqueue_with(label, Arc::new(request)).value();
-        self.kinds.lock().insert(id, "video".to_owned());
+        let _previous = self.kinds.lock().insert(id, "video".to_owned());
         // A parked worker waits `IDLE_POLL` before looking again; waking it
         // here keeps a short job from idling for that long.
         for worker in self.workers.lock().iter() {
@@ -629,7 +619,7 @@ impl AppJobs {
             |name| name.to_string_lossy().into_owned(),
         );
         let id = self.queue.enqueue_with(label, Arc::new(request)).value();
-        self.kinds.lock().insert(id, "audio".to_owned());
+        let _previous = self.kinds.lock().insert(id, "audio".to_owned());
         for worker in self.workers.lock().iter() {
             worker.thread().unpark();
         }
