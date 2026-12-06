@@ -763,13 +763,21 @@ fn describe_state(state: &ame_jobs::JobState) -> String {
 /// Pulls jobs until the queue is empty, then waits for more.
 fn worker_loop(app: &AppHandle, queue: &Queue, encoder: &dyn Encode, deadline: Option<Duration>) {
     loop {
-        match run_next(queue, encoder, deadline) {
-            Some((id, outcome)) => {
-                let _sent = app.emit("job-finished", describe(id, &outcome));
+        match tick(queue, encoder, deadline) {
+            Some(payload) => {
+                let _sent = app.emit("job-finished", payload);
             }
             None => thread::park_timeout(IDLE_POLL),
         }
     }
+}
+
+/// Runs one job if the queue has one, rendered as the event to emit.
+///
+/// `None` means every slot is busy or the line is empty, which is the worker
+/// loop's cue to sleep.
+fn tick(queue: &Queue, encoder: &dyn Encode, deadline: Option<Duration>) -> Option<JobFinished> {
+    run_next(queue, encoder, deadline).map(|(id, outcome)| describe(id, &outcome))
 }
 
 /// Renders an outcome as the event the window expects.
@@ -862,8 +870,99 @@ mod job_helpers_tests {
     use std::path::PathBuf;
 
     use super::{
-        describe, describe_state, last_meaningful_line, prune_oldest, result_for, settings_path,
+        COMPRESSION_MODE_TARGET_SIZE, FfmpegEncoder, VideoJobRequest, describe, describe_state,
+        last_meaningful_line, measure_gain, prune_oldest, resolve_gain, result_for, settings_path,
+        tick,
     };
+
+    /// A request with every field set to something harmless.
+    fn video_request(input: &std::path::Path) -> VideoJobRequest {
+        VideoJobRequest {
+            input: input.to_path_buf(),
+            output: PathBuf::from("out.mkv"),
+            source_width: 640,
+            source_height: 480,
+            duration_us: None,
+            crf: 30,
+            preset: 6,
+            max_fps: None,
+            ten_bit: false,
+            visual_tuning: false,
+            audio_enabled: true,
+            audio_bitrate_kbps: 192,
+            compression_mode: None,
+            target_size_bytes: None,
+            target_size_percent: None,
+            volume_gain_db: None,
+            denoise_level: None,
+            resolution: None,
+        }
+    }
+
+    /// Answers every job with the outcome it was built with.
+    struct FakeEncode(ame_jobs::JobOutcome);
+
+    impl ame_jobs::runner::Encode for FakeEncode {
+        fn encode(
+            &self,
+            _job: &ame_jobs::runner::Job,
+            _cancel: &ame_ffmpeg::CancelToken,
+            _progress: ame_jobs::runner::ProgressSink<'_>,
+        ) -> ame_jobs::JobOutcome {
+            self.0.clone()
+        }
+    }
+
+    #[test]
+    fn a_volume_setting_becomes_the_gain_to_apply() {
+        let missing = std::path::Path::new("no-such-input.mp4");
+
+        assert_eq!(resolve_gain(None, missing), Ok(None));
+        assert_eq!(resolve_gain(Some("3dB"), missing), Ok(Some(3.0)));
+        assert_eq!(resolve_gain(Some("1.5"), missing), Ok(Some(3.5)));
+        // Unreadable settings are named, not ignored.
+        let error = resolve_gain(Some("abc"), missing).expect_err("rejected");
+        assert!(error.contains("音量の指定を読み取れませんでした。"));
+        // `auto` on a file that cannot be measured leaves the audio alone.
+        assert_eq!(resolve_gain(Some("auto"), missing), Ok(None));
+        assert!(measure_gain(missing).is_none());
+    }
+
+    #[test]
+    fn only_a_target_size_request_gets_a_bitrate_plan() {
+        let missing = PathBuf::from("no-such-input.mp4");
+        let mut request = video_request(&missing);
+        request.compression_mode = Some("crf".to_owned());
+        request.target_size_bytes = Some(1_000_000);
+
+        assert!(matches!(FfmpegEncoder::bitrate_plan(&request), Ok(None)));
+
+        request.compression_mode = Some(COMPRESSION_MODE_TARGET_SIZE.to_owned());
+        // The input does not exist, so planning has to report why.
+        assert!(FfmpegEncoder::bitrate_plan(&request).is_err());
+    }
+
+    #[test]
+    fn a_tick_renders_the_job_it_ran() {
+        use std::sync::Arc;
+
+        let queue = ame_jobs::Queue::new(1, 0);
+        let id = queue.enqueue_with("clip.mp4", Arc::new(()));
+
+        let payload = tick(
+            &queue,
+            &FakeEncode(ame_jobs::JobOutcome::Failed("disk full".to_owned())),
+            None,
+        )
+        .expect("the queued job runs");
+
+        assert_eq!(payload.id, id.value());
+        assert_eq!(payload.state, "failed");
+        assert_eq!(payload.message.as_deref(), Some("disk full"));
+
+        let idle = tick(&queue, &FakeEncode(ame_jobs::JobOutcome::Completed), None);
+        assert!(idle.is_none());
+    }
 
     #[test]
     fn the_recorded_result_says_whether_the_target_was_met() {

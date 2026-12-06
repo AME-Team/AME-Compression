@@ -78,6 +78,8 @@ cargo llvm-cov nextest --workspace --fail-under-lines 85
 cargo llvm-cov nextest -p ame-core --fail-under-lines 95
 ```
 
+**`src-tauri` は Linux でコンパイルできません**（GTK / WebKitの開発パッケージが必要）。上記の `cargo clippy` / `nextest` は `crates/*` に対してはLinuxでも通りますが、`src-tauri` を含む変更は **push 前に CI の `rust gate (windows-latest)` の結果を確認**してください。ローカルで確認できないぶん、`missing_docs` / `shadow_reuse` / `assert_is_empty` / 不要になった `#[expect]`（unfulfilled lint expectations）は目視で潰しておくと往復が減ります。`unused_qualifications` は `[workspace.lints.rust]` でdenyなので、テスト内で `std::path::PathBuf::from` のように完全修飾すると落ちます（import済みなら短い名前で書く）。
+
 Rustのゲートは `.github/workflows/rust.yml`（`windows-latest`）と同一です。`#[allow]` は禁止で、抑制が必要な場合は `#[expect(lint, reason = "...")]` を使ってください。`scripts/check_suppression_comments.py` がpre-commitで検査します。
 
 ### 4. コミットとプッシュ
