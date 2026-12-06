@@ -56,6 +56,7 @@ configure() {
     --enable-shared --disable-static \
     --disable-gpl --disable-nonfree \
     --disable-everything \
+    --disable-avdevice --disable-postproc \
     --disable-doc --disable-debug --disable-programs \
     --enable-ffmpeg --enable-ffprobe \
     --enable-protocol=file --enable-protocol=pipe \

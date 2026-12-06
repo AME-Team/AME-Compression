@@ -45,6 +45,7 @@ jobs:
           install: >-
             git
             make
+            diffutils
             nasm
             yasm
             pkgconf
@@ -63,18 +64,32 @@ jobs:
       - name: Build
         run: bash scripts/ffmpeg-minimal.sh build ffmpeg
 
-      - name: Collect and assert
+      - name: Collect the binaries and their DLLs
+        run: |
+          mkdir -p out
+          cp ffmpeg/ffmpeg.exe ffmpeg/ffprobe.exe out/
+          cp ffmpeg/*.dll out/ 2>/dev/null || true
+          # The shared link also pulls DLLs from /mingw64/bin; ask the loader
+          # which ones instead of guessing package names.
+          for exe in out/ffmpeg.exe out/ffprobe.exe; do
+            ldd "${exe}" | awk '/=> \//{print $3}' | while read -r dll; do
+              cp -n "${dll}" out/ 2>/dev/null || true
+            done
+          done
+          ls -l out
+
+      - name: Assert the build
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          New-Item -ItemType Directory -Force -Path out | Out-Null
-          Copy-Item ffmpeg/ffmpeg.exe, ffmpeg/ffprobe.exe out/
-          Copy-Item ffmpeg/*.dll out/
-          if (-not (Test-Path out/ffprobe.exe)) { throw 'ffprobe.exe was not produced' }
           $ffmpeg = 'out/ffmpeg.exe'
-          $version = (& $ffmpeg -hide_banner -version | Out-String)
+          $version = (& $ffmpeg -hide_banner -version 2>&1 | Out-String)
+          if ($LASTEXITCODE -ne 0) { Write-Host $version; throw 'ffmpeg does not start' }
           if ($version -match '--enable-gpl') { throw 'GPL build' }
           $encoders = (& $ffmpeg -hide_banner -encoders 2>&1 | Out-String)
+          if ($LASTEXITCODE -ne 0 -or $encoders -notmatch 'libsvtav1') {
+            Write-Host $encoders
+          }
           foreach ($codec in @('libsvtav1', 'libmp3lame', 'aac', 'pcm_s16le')) {
             if (-not ($encoders -match "\s$codec\s")) { throw "encoder is missing: $codec" }
           }
