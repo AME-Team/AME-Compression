@@ -856,7 +856,23 @@ mod job_helpers_tests {
     use std::collections::HashMap;
     use std::path::PathBuf;
 
-    use super::{describe_state, last_meaningful_line, prune_oldest, settings_path};
+    use super::{describe, describe_state, last_meaningful_line, prune_oldest, settings_path};
+
+    #[test]
+    fn a_finished_job_event_carries_the_state_the_window_switches_on() {
+        let id = ame_jobs::JobId::from_value(7);
+        let completed = describe(id, &super::JobOutcome::Completed);
+        assert_eq!((completed.id, completed.state.as_str()), (7, "completed"));
+        assert_eq!(completed.message, None);
+
+        let cancelled = describe(id, &super::JobOutcome::Cancelled);
+        assert_eq!(cancelled.state, "cancelled");
+        assert_eq!(cancelled.message, None);
+
+        let failed = describe(id, &super::JobOutcome::Failed("disk full".to_owned()));
+        assert_eq!(failed.state, "failed");
+        assert_eq!(failed.message.as_deref(), Some("disk full"));
+    }
 
     #[test]
     fn every_queue_state_maps_to_the_name_the_window_expects() {
