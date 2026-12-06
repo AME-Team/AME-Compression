@@ -105,9 +105,11 @@ repos:
     rev: v5.0.0
     hooks:
       - id: trailing-whitespace
-        # Markdown uses trailing 2-space for line breaks
-        exclude: \.md$
+        # Markdown uses trailing 2-space for line breaks; the LGPL text must
+        # ship byte-for-byte, including its form feeds.
+        exclude: (\.md$|^COPYING\.LGPL-2\.1\.txt$)
       - id: end-of-file-fixer
+        exclude: ^COPYING\.LGPL-2\.1\.txt$
       - id: mixed-line-ending
         args: [--fix=lf]
       - id: check-yaml
