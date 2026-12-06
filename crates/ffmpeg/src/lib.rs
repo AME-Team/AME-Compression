@@ -20,6 +20,7 @@ pub(crate) mod process;
 pub mod progress;
 pub mod runner;
 pub mod tail;
+pub mod volume_levels;
 
 pub use audio_command::{AudioCommand, MP3_BITRATE_MAX, MP3_BITRATE_MIN, MP3_CODEC};
 pub use cancel::CancelToken;
@@ -30,3 +31,4 @@ pub use probe::{AudioStream, MediaProbe, VideoStream, bit_depth, parse_probe};
 pub use progress::{ProgressParser, ProgressUpdate};
 pub use runner::{ProbeRunner, read_lines};
 pub use tail::LogTail;
+pub use volume_levels::{VolumeLevels, parse_volumedetect};
