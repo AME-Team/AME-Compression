@@ -42,12 +42,6 @@ AmeCompressionは2種類のビルド形態で配布されています。
 make dev
 ```
 
-**Windows の場合:**
-
-```bat
-dev.bat
-```
-
 ## 📄 ドキュメント
 
 - [移行ガイド](documents/migration_guide.md) - アーキテクチャとセットアップの詳細。
