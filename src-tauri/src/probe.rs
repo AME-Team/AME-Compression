@@ -82,6 +82,13 @@ pub fn probe_media(path: String) -> Result<ProbeView, String> {
     let bit_rate = video
         .and_then(|stream| stream.bit_rate)
         .map(|value| (Some(value), false))
+        // An audio-only file has no video stream, and its own stream figure is
+        // more accurate than the container's.
+        .or_else(|| {
+            audio
+                .and_then(|stream| stream.bit_rate)
+                .map(|value| (Some(value), false))
+        })
         .or_else(|| probe.bit_rate.map(|value| (Some(value), true)))
         .unwrap_or_else(|| {
             let size = probe.size_bytes;
