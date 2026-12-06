@@ -15,8 +15,10 @@ import {
   audioOutputPath,
   enqueueAudio,
   enqueueVideo,
+  isTauriRuntime,
   outputPathFor,
   probeMedia,
+  toMediaInfo,
 } from '../services/jobs'
 import { useToast } from '../components/ToastContext'
 import type { MediaProfile } from '../profiles'
@@ -560,10 +562,15 @@ const MediaView = React.forwardRef<MediaViewHandle, MediaViewProps>(({ onStateCh
       return
     }
     let cancelled = false
-    api
-      .get<MediaInfo>('/media/info', { params: { path: firstVideo } })
-      .then((response) => {
-        if (!cancelled) setSourceInfo(response.data)
+    // The desktop shell reads the file itself; the browser still asks Flask.
+    const request: Promise<MediaInfo> = isTauriRuntime()
+      ? probeMedia(firstVideo).then(toMediaInfo)
+      : api
+          .get<MediaInfo>('/media/info', { params: { path: firstVideo } })
+          .then((response) => response.data)
+    request
+      .then((info) => {
+        if (!cancelled) setSourceInfo(info)
       })
       .catch(() => {
         if (!cancelled) setSourceInfo(null)
@@ -682,7 +689,10 @@ const MediaView = React.forwardRef<MediaViewHandle, MediaViewProps>(({ onStateCh
               output,
               source_width: info.width ?? 0,
               source_height: info.height ?? 0,
-              duration_us: info.duration > 0 ? Math.round(info.duration * 1_000_000) : null,
+              duration_us:
+                info.duration !== null && info.duration > 0
+                  ? Math.round(info.duration * 1_000_000)
+                  : null,
               crf: fileCrf,
               preset,
               max_fps:

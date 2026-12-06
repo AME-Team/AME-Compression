@@ -38,6 +38,10 @@ pub struct VideoStream {
     pub pixel_format: Option<String>,
     /// Average frame rate in frames per second, when the stream reports one.
     pub frame_rate: Option<f64>,
+    /// Profile name `ffprobe` reported, e.g. `High` or `Constrained Baseline`.
+    pub profile: Option<String>,
+    /// Stream bitrate in bits per second, when the stream reports one.
+    pub bit_rate: Option<u64>,
 }
 
 /// First audio stream of the file.
@@ -49,6 +53,8 @@ pub struct AudioStream {
     pub sample_rate: Option<u32>,
     /// Channel count.
     pub channels: Option<u8>,
+    /// Stream bitrate in bits per second, when the stream reports one.
+    pub bit_rate: Option<u64>,
 }
 
 /// The parts of the ffprobe document this crate reads.
@@ -85,6 +91,12 @@ struct RawStream {
     height: Option<u32>,
     /// Pixel format, video only.
     pix_fmt: Option<String>,
+    /// Profile name, video only.
+    profile: Option<String>,
+    /// Stream bitrate, as a decimal string.
+    bit_rate: Option<String>,
+    /// Stream duration, as a decimal string.
+    duration: Option<String>,
     /// Rational average frame rate, e.g. `30000/1001`.
     avg_frame_rate: Option<String>,
     /// Rational base frame rate, used when the average is unusable.
@@ -125,12 +137,13 @@ pub fn parse_probe(json: &str) -> Result<MediaProbe, FfmpegError> {
     let document: Document =
         serde_json::from_str(json).map_err(|error| FfmpegError::Probe(error.to_string()))?;
 
-    let video = document
+    // One lookup feeds both the stream and its duration, so the "is this the
+    // real video stream" rule exists in a single place.
+    let video_entry = document
         .streams
         .iter()
-        .find(|stream| stream.codec_type.as_deref() == Some("video") && !stream.is_cover_art())
-        .map(video_stream)
-        .transpose()?;
+        .find(|stream| stream.codec_type.as_deref() == Some("video") && !stream.is_cover_art());
+    let video = video_entry.map(video_stream).transpose()?;
     let audio = document
         .streams
         .iter()
@@ -139,12 +152,16 @@ pub fn parse_probe(json: &str) -> Result<MediaProbe, FfmpegError> {
         .transpose()?;
 
     Ok(MediaProbe {
-        duration_ms: parse_duration(
-            document
-                .format
-                .as_ref()
-                .and_then(|format| format.duration.as_deref()),
-        ),
+        duration_ms: video_entry
+            .and_then(|stream| parse_duration(stream.duration.as_deref()))
+            .or_else(|| {
+                parse_duration(
+                    document
+                        .format
+                        .as_ref()
+                        .and_then(|format| format.duration.as_deref()),
+                )
+            }),
         video,
         audio,
         bit_rate: parse_u64_field(
@@ -212,14 +229,16 @@ fn video_stream(raw: &RawStream) -> Result<VideoStream, FfmpegError> {
         width,
         height,
         pixel_format: raw.pix_fmt.clone(),
-        // The average rate is the one to show: on VFR files ffmpeg reports the
-        // base rate (e.g. 15/1) while the real average is 900/59, and the
-        // snapshots compare against the average.
+        // Python reads the real rate first and only falls back to the average,
+        // and the two differ on VFR files (10 vs 10.112) and on raw streams
+        // (60 vs 25); `max_fps` clamps against this value.
         frame_rate: raw
-            .avg_frame_rate
+            .r_frame_rate
             .as_deref()
             .and_then(parse_frame_rate)
-            .or_else(|| raw.r_frame_rate.as_deref().and_then(parse_frame_rate)),
+            .or_else(|| raw.avg_frame_rate.as_deref().and_then(parse_frame_rate)),
+        profile: raw.profile.clone(),
+        bit_rate: parse_u64_field(raw.bit_rate.as_deref()),
     })
 }
 
@@ -240,6 +259,7 @@ fn audio_stream(raw: &RawStream) -> Result<AudioStream, FfmpegError> {
         codec,
         sample_rate,
         channels: raw.channels,
+        bit_rate: parse_u64_field(raw.bit_rate.as_deref()),
     })
 }
 
@@ -280,6 +300,58 @@ mod tests {
         ],
         "format": {"duration": "12.345678"}
     }"#;
+
+    #[test]
+    fn reads_the_profile_and_the_audio_bitrate() {
+        const DETAIL: &str = r#"{
+            "streams": [
+                {"codec_type": "video", "codec_name": "h264", "width": 320, "height": 240,
+                 "pix_fmt": "yuv420p", "profile": "Constrained Baseline"},
+                {"codec_type": "audio", "codec_name": "aac", "sample_rate": "44100",
+                 "channels": 1, "bit_rate": "69426"}
+            ],
+            "format": {"duration": "3.0"}
+        }"#;
+        let probe = parse_probe(DETAIL).expect("the document parses");
+        let video = probe.video.expect("a video stream");
+        assert_eq!(video.profile.as_deref(), Some("Constrained Baseline"));
+        let audio = probe.audio.expect("an audio stream");
+        assert_eq!(audio.sample_rate, Some(44_100));
+        assert_eq!(audio.channels, Some(1));
+        assert_eq!(audio.bit_rate, Some(69_426));
+    }
+
+    #[test]
+    fn the_video_stream_duration_wins_over_the_container() {
+        const MIXED: &str = r#"{
+            "streams": [
+                {"codec_type": "video", "codec_name": "h264", "width": 320, "height": 240,
+                 "duration": "5.933333"}
+            ],
+            "format": {"duration": "6.500000"}
+        }"#;
+        let probe = parse_probe(MIXED).expect("the document parses");
+        assert_eq!(probe.duration_ms, Some(5_933));
+    }
+
+    #[test]
+    fn a_cover_art_stream_is_not_the_video() {
+        const ART: &str = r#"{
+            "streams": [
+                {"codec_type": "video", "codec_name": "png", "width": 300, "height": 300,
+                 "disposition": {"attached_pic": 1}, "duration": "9.0"},
+                {"codec_type": "audio", "codec_name": "mp3", "sample_rate": "44100"}
+            ],
+            "format": {"duration": "3.0"}
+        }"#;
+        let probe = parse_probe(ART).expect("the document parses");
+        assert!(probe.video.is_none(), "cover art is not a video stream");
+        assert_eq!(
+            probe.duration_ms,
+            Some(3_000),
+            "the container duration is used instead"
+        );
+    }
 
     #[test]
     fn reads_the_container_bitrate_and_size() {
@@ -432,7 +504,9 @@ mod tests {
     }
 
     #[test]
-    fn the_average_frame_rate_wins_over_the_base_rate() {
+    fn the_real_frame_rate_wins_over_the_average() {
+        // Python reads `r_frame_rate` (analyzer._parse_fps); the average would
+        // report 15.25 here and 10.112 on the VFR fixture instead of 10.
         let json = r#"{"streams": [{"codec_type": "video", "codec_name": "h264", "width": 1280,
             "height": 720, "avg_frame_rate": "900/59", "r_frame_rate": "15/1"}]}"#;
 
@@ -442,7 +516,7 @@ mod tests {
             .video
             .and_then(|video| video.frame_rate)
             .expect("a rate");
-        assert!((rate - 15.25).abs() < 0.01, "rate was {rate}");
+        assert!((rate - 15.0).abs() < 0.01, "rate was {rate}");
     }
 
     #[test]
