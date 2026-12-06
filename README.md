@@ -60,7 +60,7 @@ make dev
 
 ## 🛠️ 開発とビルド
 
-必要なもの: Rust（`rust-toolchain.toml` のツールチェーン）、Node.js 22、Windows では WebView2（Windows 10/11 は標準で入っています）。
+必要なもの：Rust（`rust-toolchain.toml` のツールチェーン）、Node.js 22、WindowsではWebView2（Windows 10/11は標準で入っています）。
 
 ```bash
 # 依存関係の取得
@@ -75,7 +75,7 @@ npm run tauri dev
 npm run tauri build
 ```
 
-FFmpeg は現状システムの `ffmpeg` / `ffprobe` を使います（同梱は #288 で対応予定）。
+FFmpegは現状システムの`ffmpeg`/`ffprobe`を使います（同梱は #288で対応予定）。
 
 ## 🧪 テスト
 
