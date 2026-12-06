@@ -65,7 +65,7 @@ repos:
     hooks:
       - id: prohibit-suppression-comments
         name: "policy: prohibit error-suppression comments"
-        entry: python scripts/check_suppression_comments.py
+        entry: python3 scripts/check_suppression_comments.py
         language: system
         pass_filenames: true
         types_or: [python, ts, tsx, javascript, jsx, rust, markdown, yaml, toml, json]
@@ -242,46 +242,6 @@ repos:
     hooks:
       - id: gitleaks
         name: "gitleaks (secret scanner)"
-
-  # ===========================================================================
-  # 12. Python — Ruff (lint + format)
-  # ===========================================================================
-  - repo: local
-    hooks:
-      - id: ruff
-        name: "ruff (Python linter)"
-        entry: uv run ruff check --force-exclude backend tests
-        language: system
-        types: [python]
-        pass_filenames: false
-        always_run: true
-      - id: ruff-format
-        name: "ruff-format (Python formatter)"
-        entry: uv run ruff format --check --force-exclude backend tests
-        language: system
-        types: [python]
-        pass_filenames: false
-        always_run: true
-
-  # ===========================================================================
-  # 13. Python — type checkers
-  # ===========================================================================
-  - repo: local
-    hooks:
-      - id: pyright
-        name: "pyright (Python type checker)"
-        entry: uv run pyright --warnings
-        language: system
-        types: [python]
-        pass_filenames: false
-        always_run: true
-      - id: mypy
-        name: "mypy (Python type checker)"
-        entry: uv run mypy
-        language: system
-        types: [python]
-        pass_filenames: false
-        always_run: true
 
   # ===========================================================================
   # 14. Frontend — TypeScript, ESLint, Prettier

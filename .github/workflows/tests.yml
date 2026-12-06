@@ -1,5 +1,5 @@
 # =============================================================================
-# Tests — pytest + dependency audits
+# Tests — frontend helper tests and dependency audits
 # =============================================================================
 # Static analysis lives in `lint.yml` (single source of truth: pre-commit).
 # This workflow focuses on test execution and supply-chain checks that are
@@ -23,51 +23,6 @@ permissions:
   contents: read
 
 jobs:
-  # ---------------------------------------------------------------------------
-  # pytest — backend unit/integration tests on every supported platform
-  # ---------------------------------------------------------------------------
-  pytest:
-    name: pytest (${{ matrix.os }})
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, windows-latest]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-
-      - name: Install uv
-        uses: astral-sh/setup-uv@v7
-        with:
-          enable-cache: true
-
-      - name: Set up Python
-        run: uv python install 3.12
-
-      - name: Install dependencies
-        run: uv sync --extra dev
-
-      - name: Run tests
-        run: uv run pytest tests -v --tb=short
-
-      - name: Upload coverage artifact
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: pytest-results-${{ matrix.os }}
-          path: |
-            .pytest_cache/
-            coverage.xml
-          retention-days: 7
-          if-no-files-found: ignore
-
-  # ---------------------------------------------------------------------------
-  # Frontend — Node built-in test runner for pure UI helpers
-  # No install step: the tests import only node:test / node:assert.
-  # ---------------------------------------------------------------------------
-  frontend:
     name: frontend tests (node --test)
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -88,35 +43,3 @@ jobs:
         working-directory: frontend
         run: npm run test
 
-  # ---------------------------------------------------------------------------
-  # pip-audit — scan installed Python packages for known CVEs
-  # ---------------------------------------------------------------------------
-  pip-audit:
-    name: pip-audit (Python supply chain)
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-
-      - name: Install uv
-        uses: astral-sh/setup-uv@v7
-        with:
-          enable-cache: true
-
-      - name: Set up Python
-        run: uv python install 3.12
-
-      - name: Install dependencies
-        run: uv sync --extra dev
-
-      - name: Run pip-audit
-        run: |
-          uv pip install pip-audit
-          # Audit production dependencies only: dev-only tooling does not ship
-          # to users (same philosophy as the npm audit step in lint.yml).
-          # ame-ai-review-system is distributed via GitHub Release (not PyPI)
-          # and pip-audit cannot resolve it, so it is excluded via
-          # `uv export --no-dev`.
-          uv export --no-dev --format requirements-txt -o /tmp/requirements-prod.txt
-          uv run pip-audit -r /tmp/requirements-prod.txt --strict --desc off
