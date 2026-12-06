@@ -5,6 +5,7 @@ pub mod backend;
 pub mod commands;
 pub mod jobs;
 pub mod probe;
+pub mod settings;
 
 use std::path::{Path, PathBuf};
 
@@ -96,7 +97,9 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             probe::output_path_for,
             probe::analyze_volume,
             analysis::analyze_quality,
-            analysis::analyze_audio_quality
+            analysis::analyze_audio_quality,
+            settings::settings_load,
+            settings::settings_save
         ])
         .build(tauri::generate_context!())?;
     app.run(|handle, event| {

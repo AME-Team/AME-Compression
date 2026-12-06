@@ -5,6 +5,7 @@ import Layout from './components/Layout'
 import MediaView from './views/MediaView'
 import type { MediaViewHandle } from './views/MediaView'
 import type { MediaProfile } from './profiles'
+import type { AppSettings } from './types'
 import SettingsView from './views/SettingsView'
 import FloatingBar from './components/FloatingBar'
 import ConfirmModal from './components/ConfirmModal'
@@ -12,6 +13,7 @@ import ToastProvider from './components/ToastProvider'
 import CommandPalette from './components/CommandPalette'
 import { useJobs } from './hooks/useJobs'
 import { api, initializeApi, refreshApiUrl } from './services/api'
+import { loadNativeSettings } from './services/settings'
 import {
   onBackendCrashed,
   recoverBackend,
@@ -148,10 +150,14 @@ function App(): React.JSX.Element {
   useEffect(() => {
     const initApp = async (): Promise<void> => {
       try {
-        await initializeApi()
-
-        const response = await api.get('/settings')
-        const { language, appearance_mode, accent_color } = response.data
+        const native = await loadNativeSettings()
+        let stored: Partial<AppSettings> = native ?? {}
+        if (native === null) {
+          await initializeApi()
+          const response = await api.get<Partial<AppSettings>>('/settings')
+          stored = response.data
+        }
+        const { language, appearance_mode, accent_color } = stored
 
         if (language) {
           void i18n.changeLanguage(language)
