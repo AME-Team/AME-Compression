@@ -819,9 +819,29 @@ const MediaView = React.forwardRef<MediaViewHandle, MediaViewProps>(({ onStateCh
     try {
       if (isTauriRuntime()) {
         const items: BatchAnalysisItem[] = []
-        for (const path of targetPaths) {
-          const result = await analyzeSettings(path, detectMediaType(path))
-          items.push({ path, result })
+        for (const [index, path] of targetPaths.entries()) {
+          const kind = detectMediaType(path)
+          try {
+            items.push({ path, result: await analyzeSettings(path, kind) })
+          } catch (error) {
+            // One unreadable file must not empty the whole batch.
+            items.push({
+              path,
+              result: {
+                status: 'error',
+                recommended_crf: kind === 'video' ? 25 : null,
+                recommend_denoise: null,
+                denoise_level: null,
+                recommended_volume_gain: null,
+                bpp: null,
+                reason: `Analysis failed: ${error instanceof Error ? error.message : String(error)}`,
+                path,
+                media_type: kind,
+                metadata: {},
+              },
+            })
+          }
+          setBatchProgress({ current: index + 1, total: targetPaths.length })
         }
         setBatchAnalysisResults(items)
       } else {
