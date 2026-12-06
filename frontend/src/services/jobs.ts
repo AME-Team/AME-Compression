@@ -34,6 +34,7 @@ export interface VideoJobPayload {
   target_size_percent: number | null
   volume_gain_db: string | null
   denoise_level: number | null
+  resolution: string | null
 }
 
 interface DesktopGlobal {

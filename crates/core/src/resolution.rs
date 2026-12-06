@@ -125,3 +125,52 @@ mod tests {
         assert_eq!(fit_within(2000, 1000, 1921, 1081), Some((1920, 960)));
     }
 }
+
+/// Parses the resolution string the window sends.
+///
+/// Accepts `"WxH"` and the preset names the picker offers (`"1080p"`,
+/// `"720p"`, `"480p"`, `"360p"`), returning the box the encoder may not exceed.
+#[must_use]
+pub fn parse_resolution(raw: &str) -> Option<(u32, u32)> {
+    let text = raw.trim().to_ascii_lowercase();
+    if let Some((width, height)) = text.split_once('x') {
+        let width = width.trim().parse::<u32>().ok()?;
+        let height = height.trim().parse::<u32>().ok()?;
+        if width == 0 || height == 0 {
+            return None;
+        }
+        return Some((width, height));
+    }
+    match text.as_str() {
+        "2160p" => Some((3840, 2160)),
+        "1440p" => Some((2560, 1440)),
+        "1080p" => Some((1920, 1080)),
+        "720p" => Some((1280, 720)),
+        "480p" => Some((854, 480)),
+        "360p" => Some((640, 360)),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod parse_tests {
+    use super::parse_resolution;
+
+    #[test]
+    fn a_preset_name_becomes_a_box() {
+        assert_eq!(parse_resolution("720p"), Some((1280, 720)));
+        assert_eq!(parse_resolution("1080P"), Some((1920, 1080)));
+    }
+
+    #[test]
+    fn an_explicit_size_is_taken() {
+        assert_eq!(parse_resolution("1600x900"), Some((1600, 900)));
+    }
+
+    #[test]
+    fn nonsense_is_rejected() {
+        assert_eq!(parse_resolution("original"), None);
+        assert_eq!(parse_resolution("0x720"), None);
+        assert_eq!(parse_resolution("wide"), None);
+    }
+}

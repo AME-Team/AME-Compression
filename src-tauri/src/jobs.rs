@@ -65,6 +65,8 @@ pub struct VideoJobRequest {
     pub volume_gain_db: Option<String>,
     /// Denoise level in `0.0..=1.0`; `0.0` keeps the original audio.
     pub denoise_level: Option<f32>,
+    /// Resolution ceiling as the window sends it (`"720p"` or `"1600x900"`).
+    pub resolution: Option<String>,
 }
 
 /// Emitted for every progress block the encoder reports.
@@ -240,6 +242,10 @@ impl Encode for FfmpegEncoder {
         command.max_fps = request.max_fps;
         command.ten_bit = request.ten_bit;
         command.visual_tuning = request.visual_tuning;
+        command.resolution_limit = request
+            .resolution
+            .as_deref()
+            .and_then(ame_core::resolution::parse_resolution);
 
         let id = job.id.value();
         let duration_us = request.duration_us;

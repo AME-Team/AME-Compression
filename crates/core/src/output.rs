@@ -20,7 +20,7 @@ pub fn default_output_path(
     input: &Path,
     container: &str,
     taken: impl Fn(&Path) -> bool,
-) -> PathBuf {
+) -> Option<PathBuf> {
     let parent = input.parent().unwrap_or_else(|| Path::new(""));
     let stem = input.file_stem().map_or_else(
         || "output".to_owned(),
@@ -29,17 +29,17 @@ pub fn default_output_path(
     let suffix = format!(".{container}");
     let base = parent.join(format!("{stem}_compressed{suffix}"));
     if !taken(&base) {
-        return base;
+        return Some(base);
     }
     for counter in 2..=MAX_ATTEMPTS {
         let candidate = parent.join(format!("{stem}_compressed_{counter}{suffix}"));
         if !taken(&candidate) {
-            return candidate;
+            return Some(candidate);
         }
     }
-    // Every candidate was taken: hand back the last one so the encoder fails
-    // with a normal "cannot write" error instead of silently overwriting.
-    parent.join(format!("{stem}_compressed_{MAX_ATTEMPTS}{suffix}"))
+    // Every candidate was taken. Returning a name here would overwrite an
+    // existing file (the encoder runs with `-y`), so the caller must fail.
+    None
 }
 
 #[cfg(test)]
@@ -54,14 +54,14 @@ mod tests {
     #[test]
     fn the_default_name_appends_compressed() {
         let path = default_output_path(Path::new("/tmp/clip.mp4"), "mkv", never);
-        assert_eq!(path, PathBuf::from("/tmp/clip_compressed.mkv"));
+        assert_eq!(path, Some(PathBuf::from("/tmp/clip_compressed.mkv")));
     }
 
     #[test]
     fn a_taken_name_gets_a_counter() {
         let taken = |path: &Path| path.ends_with("clip_compressed.mkv");
         let path = default_output_path(Path::new("/tmp/clip.mp4"), "mkv", taken);
-        assert_eq!(path, PathBuf::from("/tmp/clip_compressed_2.mkv"));
+        assert_eq!(path, Some(PathBuf::from("/tmp/clip_compressed_2.mkv")));
     }
 
     #[test]
@@ -70,12 +70,18 @@ mod tests {
             path.ends_with("clip_compressed.mkv") || path.ends_with("clip_compressed_2.mkv")
         };
         let path = default_output_path(Path::new("/tmp/clip.webm"), "mkv", taken);
-        assert_eq!(path, PathBuf::from("/tmp/clip_compressed_3.mkv"));
+        assert_eq!(path, Some(PathBuf::from("/tmp/clip_compressed_3.mkv")));
+    }
+
+    #[test]
+    fn every_name_taken_reports_failure() {
+        let path = default_output_path(Path::new("/tmp/clip.mp4"), "mkv", |_| true);
+        assert_eq!(path, None, "an overwrite must never be offered");
     }
 
     #[test]
     fn an_input_without_a_parent_stays_relative() {
         let path = default_output_path(Path::new("clip.mp4"), "mp4", never);
-        assert_eq!(path, PathBuf::from("clip_compressed.mp4"));
+        assert_eq!(path, Some(PathBuf::from("clip_compressed.mp4")));
     }
 }

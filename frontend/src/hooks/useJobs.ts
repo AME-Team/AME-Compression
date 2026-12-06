@@ -117,9 +117,12 @@ export const useJobs = (): {
 
   const cancelJob = async (taskId: string): Promise<void> => {
     try {
-      if (isTauriRuntime()) {
+      // Native ids carry the `n` prefix; anything else still belongs to Flask,
+      // where audio jobs live until PR-B2 ports them.
+      if (isTauriRuntime() && taskId.startsWith('n')) {
         await cancelNativeJob(taskId)
       } else {
+        await initializeApi()
         await api.delete<unknown>(`/jobs/${taskId}`)
       }
       void fetchJobs()

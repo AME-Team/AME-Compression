@@ -4,6 +4,7 @@
 //! this module is the Rust replacement so Phase 3 can stop asking the sidecar
 //! for the width, height and duration it needs before enqueueing a job.
 
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use ame_ffmpeg::ProbeRunner;
@@ -79,16 +80,25 @@ pub fn probe_media(path: String) -> Result<ProbeView, String> {
 ///
 /// Returns a user-facing message when the container is not `mp4` or `mkv`.
 #[tauri::command]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Tauri injects command arguments by value"
+)]
 pub fn output_path_for(input: String, container: String) -> Result<String, String> {
     if container != "mp4" && container != "mkv" {
         return Err(format!(
             "出力コンテナは mp4 か mkv を指定してください（{container} は未対応です）。"
         ));
     }
-    let path = ame_core::output::default_output_path(
-        std::path::Path::new(&input),
-        &container,
-        |candidate| candidate.exists(),
-    );
+    // Paths handed out in this process are reserved as well: two inputs that
+    // share a stem would otherwise both pick `clip_compressed.mkv` before
+    // either file exists, and the second job would overwrite the first.
+    let path = ame_core::output::default_output_path(Path::new(&input), &container, |candidate| {
+        candidate.exists() || reserved().lock().contains(candidate)
+    })
+    .ok_or_else(|| {
+        "出力ファイル名を決められませんでした。同じ名前のファイルが多すぎます。".to_owned()
+    })?;
+    drop(reserved().lock().insert(path.clone()));
     Ok(path.to_string_lossy().into_owned())
 }

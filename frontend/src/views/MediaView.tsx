@@ -695,6 +695,7 @@ const MediaView = React.forwardRef<MediaViewHandle, MediaViewProps>(({ onStateCh
                 target_size_percent: resolvedTargetPercent,
                 volume_gain_db: volumeGain,
                 denoise_level: fileDenoise.enabled ? fileDenoise.level : null,
+                resolution: resolution === 'original' ? null : resolution,
               })
             } else {
               await api.post<{ task_id: string }>('/jobs/video', {
