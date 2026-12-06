@@ -46,10 +46,6 @@ pub fn settings_load() -> Value {
 ///
 /// Returns a user-facing message when the file cannot be written.
 #[tauri::command]
-#[expect(
-    clippy::needless_pass_by_value,
-    reason = "Tauri injects command arguments by value"
-)]
 pub fn settings_save(settings: Value) -> Result<(), String> {
     let Some(path) = settings_path() else {
         return Err("設定の保存先が見つかりませんでした。".to_owned());
@@ -57,7 +53,7 @@ pub fn settings_save(settings: Value) -> Result<(), String> {
     let mut stored = read_settings();
     if let Value::Object(incoming) = settings {
         for (key, value) in incoming {
-            stored.insert(key, value);
+            drop(stored.insert(key, value));
         }
     }
     if let Some(parent) = path.parent() {
