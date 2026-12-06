@@ -12,6 +12,7 @@
 pub mod bitrate;
 pub mod config;
 pub mod output;
+pub mod quality;
 pub mod resolution;
 pub mod shell;
 pub mod target;
