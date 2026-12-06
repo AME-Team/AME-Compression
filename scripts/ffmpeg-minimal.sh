@@ -20,11 +20,13 @@ DECODERS=(
 # Encoders: AV1 video, MP3 and AAC audio, raw PCM for tests.
 ENCODERS=(libsvtav1 libmp3lame aac pcm_s16le)
 
-# Demuxers and muxers cover every input and the two allowed outputs.
+# Demuxers and muxers cover every input and the allowed outputs. `null` is not
+# optional: the two-pass first run and the volume probe write to `-f null -`.
 DEMUXERS=(mov matroska avi flv mpegts asf wav flac mp3 ape ogg)
 MUXERS=(mp4 matroska ipod mp3 wav null)
 
-# Filters used by the audio and video command builders.
+# Filters used by the audio and video command builders. The rotation filters
+# are inserted for phone footage that carries a rotation flag.
 FILTERS=(
   scale crop pad fps setpts format aformat null
   transpose hflip vflip
@@ -34,8 +36,22 @@ FILTERS=(
 # Parsers keep stream copy and probing working on the accepted inputs.
 PARSERS=(h264 hevc av1 mpeg4video aac ac3 flac mpegaudio vc1)
 
+# Joins an array with commas, the form the configure flags expect.
+join_list() {
+  local IFS=,
+  echo "$*"
+}
+
 configure() {
-  cd "$src"
+  local decoders encoders demuxers muxers filters parsers
+  decoders=$(join_list "${DECODERS[@]}")
+  encoders=$(join_list "${ENCODERS[@]}")
+  demuxers=$(join_list "${DEMUXERS[@]}")
+  muxers=$(join_list "${MUXERS[@]}")
+  filters=$(join_list "${FILTERS[@]}")
+  parsers=$(join_list "${PARSERS[@]}")
+
+  cd "${src}"
   ./configure \
     --enable-shared --disable-static \
     --disable-gpl --disable-nonfree \
@@ -44,22 +60,24 @@ configure() {
     --enable-ffmpeg --enable-ffprobe \
     --enable-protocol=file --enable-protocol=pipe \
     --enable-libsvtav1 --enable-libmp3lame --enable-libdav1d \
-    --enable-decoder="$(IFS=,; echo "${DECODERS[*]}")" \
-    --enable-encoder="$(IFS=,; echo "${ENCODERS[*]}")" \
-    --enable-demuxer="$(IFS=,; echo "${DEMUXERS[*]}")" \
-    --enable-muxer="$(IFS=,; echo "${MUXERS[*]}")" \
-    --enable-filter="$(IFS=,; echo "${FILTERS[*]}")" \
-    --enable-parser="$(IFS=,; echo "${PARSERS[*]}")" \
+    --enable-decoder="${decoders}" \
+    --enable-encoder="${encoders}" \
+    --enable-demuxer="${demuxers}" \
+    --enable-muxer="${muxers}" \
+    --enable-filter="${filters}" \
+    --enable-parser="${parsers}" \
     --arch=x86_64 --target-os=mingw32 --cross-prefix=""
 }
 
 build_src() {
-  cd "$src"
-  make -j"$(nproc)"
+  local parallel
+  parallel=$(nproc)
+  cd "${src}"
+  make -j"${parallel}"
 }
 
-case "$action" in
+case "${action}" in
   configure) configure ;;
   build) build_src ;;
-  *) echo "unknown action: $action" >&2; exit 2 ;;
+  *) echo "unknown action: ${action}" >&2; exit 2 ;;
 esac
