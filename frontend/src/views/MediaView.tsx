@@ -15,7 +15,6 @@ import {
   audioOutputPath,
   enqueueAudio,
   enqueueVideo,
-  isTauriRuntime,
   outputPathFor,
   probeMedia,
 } from '../services/jobs'
@@ -675,7 +674,6 @@ const MediaView = React.forwardRef<MediaViewHandle, MediaViewProps>(({ onStateCh
 
         if (detectedType === 'video') {
           try {
-            if (isTauriRuntime()) {
               const info = await probeMedia(inputPath)
               const output = await outputPathFor(inputPath, outputContainer)
               const audioKbps = parseInt(resolvedVideoAudioBitrate, 10)
@@ -704,7 +702,6 @@ const MediaView = React.forwardRef<MediaViewHandle, MediaViewProps>(({ onStateCh
                 denoise_level: fileDenoise.enabled ? fileDenoise.level : null,
                 resolution: resolution === 'original' ? null : resolution,
               })
-            }
             startedCount += 1
           } catch (error) {
             console.error(`Failed to start compression for ${inputPath}`, error)
@@ -713,7 +710,6 @@ const MediaView = React.forwardRef<MediaViewHandle, MediaViewProps>(({ onStateCh
         } else {
           const fileAudioBitrate = getPerFileAudioBitrate(inputPath)
           try {
-            if (isTauriRuntime()) {
               await enqueueAudio({
                 input: inputPath,
                 output: audioOutputPath(inputPath),
@@ -722,7 +718,6 @@ const MediaView = React.forwardRef<MediaViewHandle, MediaViewProps>(({ onStateCh
                 volume_gain_db: volumeGain,
                 denoise_level: fileDenoise.enabled ? fileDenoise.level : null,
               })
-            }
             startedCount += 1
           } catch (error) {
             console.error(`Failed to start compression for ${inputPath}`, error)

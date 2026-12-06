@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import { cancelJob as cancelNativeJob, listJobs } from '../services/jobs'
+import { cancelJob as cancelNativeJob, isTauriRuntime, listJobs } from '../services/jobs'
 import { sendNotification as sendDesktopNotification } from '../services/desktop'
 import type { Job } from '../types'
 
@@ -18,8 +18,12 @@ export const useJobs = (): {
 
   const fetchJobs = useCallback(async () => {
     try {
-      // The native queue is the only source of jobs now; the browser build
-      // has no queue to read.
+      // The native queue is the only source of jobs now. A plain browser has
+      // none, and that is a normal empty list, not an error.
+      if (!isTauriRuntime()) {
+        setJobs([])
+        return
+      }
       const newJobs = await listJobs()
 
       const prevMap = prevJobsRef.current
