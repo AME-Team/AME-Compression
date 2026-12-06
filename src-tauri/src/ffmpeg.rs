@@ -73,7 +73,10 @@ mod tests {
     #[test]
     fn a_missing_tool_falls_back_to_its_name() {
         // No install ships these, so the resolver must not invent a path.
-        assert_eq!(tool_path("definitely-not-a-real-tool"), Path::new("definitely-not-a-real-tool"));
+        assert_eq!(
+            tool_path("definitely-not-a-real-tool"),
+            Path::new("definitely-not-a-real-tool")
+        );
     }
 
     #[test]
