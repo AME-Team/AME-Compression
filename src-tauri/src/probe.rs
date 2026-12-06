@@ -4,6 +4,7 @@
 //! this module is the Rust replacement so Phase 3 can stop asking the sidecar
 //! for the width, height and duration it needs before enqueueing a job.
 
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use ame_ffmpeg::ProbeRunner;
@@ -33,6 +34,21 @@ pub struct ProbeView {
     pub codec_name: Option<String>,
     /// Size of the file in bytes.
     pub size_bytes: Option<u64>,
+}
+
+/// Paths this process has promised to a job but has not created yet.
+fn reserved() -> &'static parking_lot::Mutex<std::collections::HashSet<PathBuf>> {
+    static RESERVED: std::sync::OnceLock<parking_lot::Mutex<std::collections::HashSet<PathBuf>>> =
+        std::sync::OnceLock::new();
+    RESERVED.get_or_init(|| parking_lot::Mutex::new(std::collections::HashSet::new()))
+}
+
+/// Releases a name once its job no longer needs it.
+///
+/// The Python tree releases on job completion; without it a repeated stem would
+/// keep counting up (`_2`, `_3`, ...) until the attempt limit.
+pub fn release_output_path(path: &Path) {
+    let _removed = reserved().lock().remove(path);
 }
 
 /// Probes a file with `ffprobe` and returns what the window needs.
@@ -71,4 +87,33 @@ pub fn probe_media(path: String) -> Result<ProbeView, String> {
             .or_else(|| audio.map(|stream| stream.codec.clone())),
         size_bytes: probe.size_bytes,
     })
+}
+
+/// Returns where an encode should write, next to the input file.
+///
+/// # Errors
+///
+/// Returns a user-facing message when the container is not `mp4` or `mkv`.
+#[tauri::command]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Tauri injects command arguments by value"
+)]
+pub fn output_path_for(input: String, container: String) -> Result<String, String> {
+    if container != "mp4" && container != "mkv" {
+        return Err(format!(
+            "出力コンテナは mp4 か mkv を指定してください（{container} は未対応です）。"
+        ));
+    }
+    // Paths handed out in this process are reserved as well: two inputs that
+    // share a stem would otherwise both pick `clip_compressed.mkv` before
+    // either file exists, and the second job would overwrite the first.
+    let path = ame_core::output::default_output_path(Path::new(&input), &container, |candidate| {
+        candidate.exists() || reserved().lock().contains(candidate)
+    })
+    .ok_or_else(|| {
+        "出力ファイル名を決められませんでした。同じ名前のファイルが多すぎます。".to_owned()
+    })?;
+    let _inserted = reserved().lock().insert(path.clone());
+    Ok(path.to_string_lossy().into_owned())
 }

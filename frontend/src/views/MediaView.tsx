@@ -11,6 +11,7 @@ import type { TFunction } from 'i18next'
 import { Upload, Settings, FileSearch, X, Sparkles } from 'lucide-react'
 import { api } from '../services/api'
 import { onFilesDropped, selectFiles } from '../services/desktop'
+import { enqueueVideo, isTauriRuntime, outputPathFor, probeMedia } from '../services/jobs'
 import { useToast } from '../components/ToastContext'
 import type { MediaProfile } from '../profiles'
 import {
@@ -667,28 +668,59 @@ const MediaView = React.forwardRef<MediaViewHandle, MediaViewProps>(({ onStateCh
 
         if (detectedType === 'video') {
           try {
-            await api.post<{ task_id: string }>('/jobs/video', {
-              input_path: inputPath,
-              crf: fileCrf,
-              preset,
-              audio_bitrate: resolvedVideoAudioBitrate,
-              audio_enabled: audioEnabled,
-              resolution: resolution === 'original' ? null : resolution,
-              max_fps:
-                maxFps === 'unlimited'
-                  ? null
-                  : Number.isFinite(parseInt(maxFps, 10))
-                    ? parseInt(maxFps, 10)
-                    : null,
-              volume_gain_db: volumeGain,
-              denoise_level: fileDenoise.enabled ? fileDenoise.level : null,
-              compression_mode: compressionMode,
-              target_size_bytes: resolvedTargetBytes,
-              target_size_percent: resolvedTargetPercent,
-              visual_tuning: visualTuning,
-              ten_bit: tenBit,
-              output_container: outputContainer,
-            })
+            if (isTauriRuntime()) {
+              const info = await probeMedia(inputPath)
+              const output = await outputPathFor(inputPath, outputContainer)
+              const audioKbps = parseInt(resolvedVideoAudioBitrate, 10)
+              await enqueueVideo({
+                input: inputPath,
+                output,
+                source_width: info.width ?? 0,
+                source_height: info.height ?? 0,
+                duration_us: info.duration > 0 ? Math.round(info.duration * 1_000_000) : null,
+                crf: fileCrf,
+                preset,
+                max_fps:
+                  maxFps === 'unlimited'
+                    ? null
+                    : Number.isFinite(parseInt(maxFps, 10))
+                      ? parseInt(maxFps, 10)
+                      : null,
+                ten_bit: tenBit,
+                visual_tuning: visualTuning,
+                audio_enabled: audioEnabled,
+                audio_bitrate_kbps: Number.isFinite(audioKbps) ? audioKbps : 192,
+                compression_mode: compressionMode,
+                target_size_bytes: resolvedTargetBytes,
+                target_size_percent: resolvedTargetPercent,
+                volume_gain_db: volumeGain,
+                denoise_level: fileDenoise.enabled ? fileDenoise.level : null,
+                resolution: resolution === 'original' ? null : resolution,
+              })
+            } else {
+              await api.post<{ task_id: string }>('/jobs/video', {
+                input_path: inputPath,
+                crf: fileCrf,
+                preset,
+                audio_bitrate: resolvedVideoAudioBitrate,
+                audio_enabled: audioEnabled,
+                resolution: resolution === 'original' ? null : resolution,
+                max_fps:
+                  maxFps === 'unlimited'
+                    ? null
+                    : Number.isFinite(parseInt(maxFps, 10))
+                      ? parseInt(maxFps, 10)
+                      : null,
+                volume_gain_db: volumeGain,
+                denoise_level: fileDenoise.enabled ? fileDenoise.level : null,
+                compression_mode: compressionMode,
+                target_size_bytes: resolvedTargetBytes,
+                target_size_percent: resolvedTargetPercent,
+                visual_tuning: visualTuning,
+                ten_bit: tenBit,
+                output_container: outputContainer,
+              })
+            }
             startedCount += 1
           } catch (error) {
             console.error(`Failed to start compression for ${inputPath}`, error)

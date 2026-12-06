@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api, initializeApi } from '../services/api'
+import { cancelJob as cancelNativeJob, isTauriRuntime, listJobs } from '../services/jobs'
 import { sendNotification as sendDesktopNotification } from '../services/desktop'
 import type { Job } from '../types'
 
@@ -18,9 +19,27 @@ export const useJobs = (): {
 
   const fetchJobs = useCallback(async () => {
     try {
-      await initializeApi()
-      const response = await api.get<Job[]>('/jobs')
-      const newJobs = response.data
+      // The native queue is the source of truth inside the desktop shell; the
+      // Flask list is only for the browser build.
+      let newJobs: Job[]
+      if (isTauriRuntime()) {
+        // Audio jobs still run in Flask, so the window shows both queues: reads
+        // only, and native ids are prefixed so cancellation reaches the right
+        // one.
+        const native = await listJobs()
+        let remote: Job[] = []
+        try {
+          await initializeApi()
+          remote = (await api.get<Job[]>('/jobs')).data
+        } catch {
+          remote = []
+        }
+        newJobs = [...remote, ...native]
+      } else {
+        await initializeApi()
+        const response = await api.get<Job[]>('/jobs')
+        newJobs = response.data
+      }
 
       const prevMap = prevJobsRef.current
       const newMap = new Map<string, string>()
@@ -98,7 +117,14 @@ export const useJobs = (): {
 
   const cancelJob = async (taskId: string): Promise<void> => {
     try {
-      await api.delete<unknown>(`/jobs/${taskId}`)
+      // Native ids carry the `n` prefix; anything else still belongs to Flask,
+      // where audio jobs live until PR-B2 ports them.
+      if (isTauriRuntime() && taskId.startsWith('n')) {
+        await cancelNativeJob(taskId)
+      } else {
+        await initializeApi()
+        await api.delete<unknown>(`/jobs/${taskId}`)
+      }
       void fetchJobs()
     } catch (error) {
       console.error('Failed to cancel job', error)

@@ -65,6 +65,8 @@ pub struct VideoJobRequest {
     pub volume_gain_db: Option<String>,
     /// Denoise level in `0.0..=1.0`; `0.0` keeps the original audio.
     pub denoise_level: Option<f32>,
+    /// Resolution ceiling as the window sends it (`"720p"` or `"1600x900"`).
+    pub resolution: Option<String>,
 }
 
 /// Emitted for every progress block the encoder reports.
@@ -106,6 +108,17 @@ pub struct JobView {
     pub output_bytes: Option<u64>,
     /// Whether a requested target size was met.
     pub target_size_achieved: Option<bool>,
+    /// `video` or `audio`, matching the window's `JobType`.
+    pub kind: String,
+}
+
+/// Frees the output name this job reserved, on every exit path.
+struct OutputReservation(PathBuf);
+
+impl Drop for OutputReservation {
+    fn drop(&mut self) {
+        crate::probe::release_output_path(&self.0);
+    }
 }
 
 /// Runs `FFmpeg` for one queued job.
@@ -206,6 +219,9 @@ impl Encode for FfmpegEncoder {
             return JobOutcome::Failed("ジョブの内容を読み取れませんでした。".to_owned());
         };
 
+        // Every early return below frees the name the window reserved.
+        let _reservation = OutputReservation(request.output.clone());
+
         let gain = match request.volume_gain_db.as_deref().map(parse_volume_gain) {
             None => None,
             Some(None) => {
@@ -238,6 +254,10 @@ impl Encode for FfmpegEncoder {
         command.max_fps = request.max_fps;
         command.ten_bit = request.ten_bit;
         command.visual_tuning = request.visual_tuning;
+        command.resolution_limit = request
+            .resolution
+            .as_deref()
+            .and_then(ame_core::resolution::parse_resolution);
 
         let id = job.id.value();
         let duration_us = request.duration_us;
@@ -530,6 +550,7 @@ impl AppJobs {
                 state: describe_state(&job.state),
                 progress: job.progress,
                 cancel_requested: job.cancel_requested,
+                kind: "video".to_owned(),
                 output_bytes: self
                     .results
                     .lock()
