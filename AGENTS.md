@@ -28,8 +28,8 @@
 | **リポジトリ**             | `tarminjapan/amecompression`                                           |
 | **ライセンス**             | MIT                                                                    |
 | **Rust バージョン**        | 1.100.1（`rust-toolchain.toml` で固定）                                |
-| **Rust ツールチェーン**    | `rust-toolchain.toml` に固定（Windows x64のみ）                       |
-| **パッケージマネージャー** | `cargo` (Rust), `npm` (フロントエンド)                                |
+| **Rust ツールチェーン**    | `rust-toolchain.toml` に固定（Windows x64のみ）                        |
+| **パッケージマネージャー** | `cargo` (Rust), `npm` (フロントエンド)                                 |
 
 ---
 
