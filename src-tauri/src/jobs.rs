@@ -297,14 +297,10 @@ impl FfmpegEncoder {
         let Ok(metadata) = std::fs::metadata(output) else {
             return;
         };
-        let output_bytes = metadata.len();
-        let _previous = self.results.lock().insert(
-            id,
-            JobResult {
-                output_bytes,
-                target_size_achieved: target.map(|limit| output_bytes <= limit),
-            },
-        );
+        let _previous = self
+            .results
+            .lock()
+            .insert(id, result_for(metadata.len(), target));
         self.prune_results();
     }
 
@@ -713,6 +709,15 @@ impl AppJobs {
 /// `FFmpeg` ends with the reason and fills the rest with banner noise, so the
 /// last non-empty line is the one worth showing; the full log stays available
 /// to the caller for logs.
+/// Packs the finished file's size and whether it met the requested target.
+fn result_for(output_bytes: u64, target: Option<u64>) -> JobResult {
+    JobResult {
+        output_bytes,
+        // A file exactly at the limit counts as within it.
+        target_size_achieved: target.map(|limit| output_bytes <= limit),
+    }
+}
+
 /// Drops the lowest-numbered entries until at most `keep` remain and returns
 /// the ids it removed, so a second map can drop the same ones.
 fn prune_oldest<T>(entries: &mut std::collections::HashMap<u64, T>, keep: usize) -> Vec<u64> {
@@ -856,7 +861,22 @@ mod job_helpers_tests {
     use std::collections::HashMap;
     use std::path::PathBuf;
 
-    use super::{describe, describe_state, last_meaningful_line, prune_oldest, settings_path};
+    use super::{
+        describe, describe_state, last_meaningful_line, prune_oldest, result_for, settings_path,
+    };
+
+    #[test]
+    fn the_recorded_result_says_whether_the_target_was_met() {
+        let hit = result_for(1_000, Some(1_000));
+        assert_eq!(hit.output_bytes, 1_000);
+        assert_eq!(hit.target_size_achieved, Some(true));
+
+        let missed = result_for(1_001, Some(1_000));
+        assert_eq!(missed.target_size_achieved, Some(false));
+
+        let open_ended = result_for(1_000, None);
+        assert_eq!(open_ended.target_size_achieved, None);
+    }
 
     #[test]
     fn a_finished_job_event_carries_the_state_the_window_switches_on() {
