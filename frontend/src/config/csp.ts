@@ -13,9 +13,6 @@ const FONT_STYLESHEET_ORIGIN = 'https://fonts.googleapis.com'
 /** Google Fonts serves the woff2 binaries from this origin. */
 const FONT_FILE_ORIGIN = 'https://fonts.gstatic.com'
 
-/** Flask backend, addressed by both loopback spellings used across the app. */
-const BACKEND_ORIGINS = ['http://127.0.0.1:5000', 'http://localhost:5000'] as const
-
 /** Vite dev server plus its HMR websocket; only reachable in dev. */
 const DEV_SERVER_ORIGINS = ['http://localhost:5173', 'ws://localhost:5173'] as const
 
@@ -33,7 +30,7 @@ export function buildContentSecurityPolicy({ dev }: CspOptions): string {
     ['default-src', ["'self'"]],
     ['script-src', ["'self'"]],
     ['style-src', styleSrc],
-    ['connect-src', ["'self'", ...BACKEND_ORIGINS, ...(dev ? DEV_SERVER_ORIGINS : [])]],
+    ['connect-src', ["'self'", ...(dev ? DEV_SERVER_ORIGINS : [])]],
     ['img-src', ["'self'", 'data:']],
     ['font-src', ["'self'", FONT_FILE_ORIGIN]],
   ]

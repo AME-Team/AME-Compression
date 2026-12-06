@@ -11,9 +11,6 @@
 import { invoke } from '@tauri-apps/api/core'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 
-/** API base URL used when the module runs outside the Tauri shell. */
-const FALLBACK_API_URL = 'http://localhost:5000/api'
-
 interface DesktopGlobal {
   __TAURI_INTERNALS__?: unknown
 }
@@ -28,9 +25,6 @@ const isTauri = (): boolean => '__TAURI_INTERNALS__' in desktopGlobal()
  */
 export const pathsFromSelection = (selection: readonly string[] | null | undefined): string[] =>
   selection === null || selection === undefined ? [] : [...selection]
-
-/** The desktop build talks to the native commands, so there is no API base. */
-export const getApiUrl = async (): Promise<string> => FALLBACK_API_URL
 
 export const selectFile = async (): Promise<string | null> => {
   if (!isTauri()) return null

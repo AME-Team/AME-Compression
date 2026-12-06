@@ -42,19 +42,13 @@ void test('dev-only relaxations stay out of the production policy', () => {
   ])
   assert.deepEqual(dev.get('connect-src'), [
     "'self'",
-    'http://127.0.0.1:5000',
-    'http://localhost:5000',
     'http://localhost:5173',
     'ws://localhost:5173',
   ])
 
   const prod = parsePolicy(buildContentSecurityPolicy({ dev: false }))
   assert.deepEqual(prod.get('style-src'), ["'self'", 'https://fonts.googleapis.com'])
-  assert.deepEqual(prod.get('connect-src'), [
-    "'self'",
-    'http://127.0.0.1:5000',
-    'http://localhost:5000',
-  ])
+  assert.deepEqual(prod.get('connect-src'), ["'self'"])
   const sources = [...prod.values()].flat()
   assert.equal(sources.includes('*'), false)
 })

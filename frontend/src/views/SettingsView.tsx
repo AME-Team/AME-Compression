@@ -1,8 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Save, RefreshCw, Moon, Sun, Monitor, Check, Loader2 } from 'lucide-react'
-import { api, initializeApi } from '../services/api'
-import { isTauriRuntime } from '../services/jobs'
 import { loadNativeSettings, saveNativeSettings } from '../services/settings'
 import type { AppSettings } from '../types'
 import {
@@ -53,15 +51,7 @@ const SettingsView: React.FC<SettingsViewProps> = ({ onAppearanceChange }) => {
   const fetchSettings = useCallback(async () => {
     setLoading(true)
     try {
-      const native = await loadNativeSettings()
-      let fetched: Partial<AppSettings>
-      if (native === null) {
-        await initializeApi()
-        const response = await api.get<AppSettings>('/settings')
-        fetched = response.data
-      } else {
-        fetched = native
-      }
+      const fetched = (await loadNativeSettings()) ?? {}
       setSettings({
         ...DEFAULT_SETTINGS,
         ...fetched,
@@ -86,11 +76,7 @@ const SettingsView: React.FC<SettingsViewProps> = ({ onAppearanceChange }) => {
   const saveSettings = async (): Promise<void> => {
     setSaving(true)
     try {
-      if (isTauriRuntime()) {
-        await saveNativeSettings(settings)
-      } else {
-        await api.post<unknown>('/settings', settings)
-      }
+      await saveNativeSettings(settings)
       setMessage(t('settings.saved'))
 
       void i18n.changeLanguage(settings.language)

@@ -1,10 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { getApiUrl, onFilesDropped, pathsFromSelection, selectFiles } from './desktop.ts'
-
-void test('browser builds fall back to the loopback API URL', async () => {
-  assert.equal(await getApiUrl(), 'http://localhost:5000/api')
-})
+import { onFilesDropped, pathsFromSelection, selectFiles } from './desktop.ts'
 
 void test('browser builds return no files from the dialog', async () => {
   assert.deepEqual(await selectFiles(), [])

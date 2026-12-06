@@ -5,13 +5,11 @@ import Layout from './components/Layout'
 import MediaView from './views/MediaView'
 import type { MediaViewHandle } from './views/MediaView'
 import type { MediaProfile } from './profiles'
-import type { AppSettings } from './types'
 import SettingsView from './views/SettingsView'
 import FloatingBar from './components/FloatingBar'
 import ToastProvider from './components/ToastProvider'
 import CommandPalette from './components/CommandPalette'
 import { useJobs } from './hooks/useJobs'
-import { api, initializeApi } from './services/api'
 import { loadNativeSettings } from './services/settings'
 import {
   useTheme,
@@ -120,13 +118,7 @@ function App(): React.JSX.Element {
   useEffect(() => {
     const initApp = async (): Promise<void> => {
       try {
-        const native = await loadNativeSettings()
-        let stored: Partial<AppSettings> = native ?? {}
-        if (native === null) {
-          await initializeApi()
-          const response = await api.get<Partial<AppSettings>>('/settings')
-          stored = response.data
-        }
+        const stored = (await loadNativeSettings()) ?? {}
         const { language, appearance_mode, accent_color } = stored
 
         if (language) {
