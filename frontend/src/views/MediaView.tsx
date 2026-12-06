@@ -704,29 +704,6 @@ const MediaView = React.forwardRef<MediaViewHandle, MediaViewProps>(({ onStateCh
                 denoise_level: fileDenoise.enabled ? fileDenoise.level : null,
                 resolution: resolution === 'original' ? null : resolution,
               })
-            } else {
-              await api.post<{ task_id: string }>('/jobs/video', {
-                input_path: inputPath,
-                crf: fileCrf,
-                preset,
-                audio_bitrate: resolvedVideoAudioBitrate,
-                audio_enabled: audioEnabled,
-                resolution: resolution === 'original' ? null : resolution,
-                max_fps:
-                  maxFps === 'unlimited'
-                    ? null
-                    : Number.isFinite(parseInt(maxFps, 10))
-                      ? parseInt(maxFps, 10)
-                      : null,
-                volume_gain_db: volumeGain,
-                denoise_level: fileDenoise.enabled ? fileDenoise.level : null,
-                compression_mode: compressionMode,
-                target_size_bytes: resolvedTargetBytes,
-                target_size_percent: resolvedTargetPercent,
-                visual_tuning: visualTuning,
-                ten_bit: tenBit,
-                output_container: outputContainer,
-              })
             }
             startedCount += 1
           } catch (error) {
@@ -740,14 +717,6 @@ const MediaView = React.forwardRef<MediaViewHandle, MediaViewProps>(({ onStateCh
               await enqueueAudio({
                 input: inputPath,
                 output: audioOutputPath(inputPath),
-                bitrate: fileAudioBitrate,
-                keep_metadata: keepMetadata,
-                volume_gain_db: volumeGain,
-                denoise_level: fileDenoise.enabled ? fileDenoise.level : null,
-              })
-            } else {
-              await api.post<{ task_id: string }>('/jobs/audio', {
-                input_path: inputPath,
                 bitrate: fileAudioBitrate,
                 keep_metadata: keepMetadata,
                 volume_gain_db: volumeGain,
