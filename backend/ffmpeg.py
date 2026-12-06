@@ -362,11 +362,11 @@ def _parse_audio_probe_output(output: str) -> dict[str, Any]:
         "channels": None,
     }
     try:
-        document = json.loads(output)
+        document = cast("dict[str, Any]", json.loads(output))
     except json.JSONDecodeError:
         return info
 
-    streams = document.get("streams") or []
+    streams = cast("list[dict[str, Any]]", document.get("streams") or [])
     if streams:
         stream = streams[0]
         for key, field in (
@@ -377,14 +377,14 @@ def _parse_audio_probe_output(output: str) -> dict[str, Any]:
             value = stream.get(field)
             if value not in (None, ""):
                 with contextlib.suppress(TypeError, ValueError):
-                    info[key] = int(value)
+                    info[key] = int(str(value))
         duration = stream.get("duration")
         if duration not in (None, ""):
             with contextlib.suppress(TypeError, ValueError):
-                info["duration"] = float(duration)
+                info["duration"] = float(str(duration))
 
     if info["duration"] is None:
-        container = document.get("format") or {}
+        container = cast("dict[str, Any]", document.get("format") or {})
         format_duration = container.get("duration")
         if format_duration not in (None, ""):
             with contextlib.suppress(TypeError, ValueError):
