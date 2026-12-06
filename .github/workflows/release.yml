@@ -54,6 +54,24 @@ jobs:
           npm ci
           npm ci --prefix frontend
 
+      # The installer ships FFmpeg beside the app; the resolver in
+      # src-tauri/src/ffmpeg.rs finds it through the resource directory.
+      - name: Fetch FFmpeg for bundling
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $zip = Join-Path $env:RUNNER_TEMP 'ffmpeg.zip'
+          $url = 'https://github.com/GyanD/codexffmpeg/releases/download/7.1/ffmpeg-7.1-essentials_build.zip'
+          Invoke-WebRequest -Uri $url -OutFile $zip
+          Expand-Archive -Path $zip -DestinationPath $env:RUNNER_TEMP -Force
+          New-Item -ItemType Directory -Force -Path src-tauri/binaries | Out-Null
+          Get-ChildItem $env:RUNNER_TEMP -Recurse -Filter ffmpeg.exe |
+            Select-Object -First 1 |
+            Copy-Item -Destination src-tauri/binaries/ffmpeg.exe
+          Get-ChildItem $env:RUNNER_TEMP -Recurse -Filter ffprobe.exe |
+            Select-Object -First 1 |
+            Copy-Item -Destination src-tauri/binaries/ffprobe.exe
+
       # `beforeBuildCommand` in tauri.conf.json builds the frontend, so this
       # step also produces the assets the webview embeds.
       - name: Build the installers

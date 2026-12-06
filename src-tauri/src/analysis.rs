@@ -68,7 +68,7 @@ fn probe(path: &Path) -> Result<MediaProbe, String> {
     let text = path
         .to_str()
         .ok_or_else(|| "ファイルのパスを読み取れませんでした。".to_owned())?;
-    ProbeRunner::new("ffprobe")
+    ProbeRunner::new(&crate::ffmpeg::tool_command(crate::ffmpeg::FFPROBE))
         .probe(text)
         .map_err(|error| format!("ファイルの情報を読み取れませんでした（{error}）。"))
 }
