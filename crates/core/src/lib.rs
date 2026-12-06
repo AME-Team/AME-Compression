@@ -9,6 +9,7 @@
 //! migration finishes; keep both in sync while the Python backend is still
 //! shipped.
 
+pub mod analysis;
 pub mod bitrate;
 pub mod config;
 pub mod output;
