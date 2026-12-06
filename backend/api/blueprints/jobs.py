@@ -312,6 +312,18 @@ def start_video_compression() -> tuple[Response, int]:
 @jobs_bp.route("/audio", methods=["POST"])
 def start_audio_compression() -> tuple[Response, int]:
     """Start an audio compression task."""
+
+    if os.environ.get("AME_NATIVE_JOBS") == "1":
+        return (
+            jsonify(
+                {
+                    "error": "音声のエンコードはデスクトップアプリの enqueue_audio に移行しました。",
+                    "migrated_to": "enqueue_audio",
+                }
+            ),
+            410,
+        )
+
     data: dict[str, Any] = request.json or {}
     input_path = data.get("input_path")
     if not input_path:

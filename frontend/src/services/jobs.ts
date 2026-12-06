@@ -137,3 +137,32 @@ export const outputPathFor = async (input: string, container: string): Promise<s
   if (!isTauriRuntime()) throw new Error(DESKTOP_ONLY_MESSAGE)
   return invoke<string>('output_path_for', { input, container })
 }
+
+/** Audio job as the `enqueue_audio` command expects it. */
+export interface AudioJobPayload {
+  input: string
+  output: string
+  bitrate: string | null
+  keep_metadata: boolean | null
+  volume_gain_db: string | null
+  denoise_level: number | null
+}
+
+/**
+ * The default MP3 path, matching `AudioCommand::default_output`.
+ *
+ * Python never numbers these names: a second run overwrites the first.
+ */
+export const audioOutputPath = (input: string): string => {
+  const name = input.split(/[\\/]/).pop() ?? input
+  const stem = name.replace(/\.[^.]+$/, '')
+  const directory = input.slice(0, input.length - name.length)
+  return `${directory}${stem}_compressed.mp3`
+}
+
+/** Queues an audio encode in the native path. */
+export const enqueueAudio = async (payload: AudioJobPayload): Promise<string> => {
+  if (!isTauriRuntime()) throw new Error(DESKTOP_ONLY_MESSAGE)
+  const id = await invoke<number>('enqueue_audio', { request: payload })
+  return `n${id}`
+}
