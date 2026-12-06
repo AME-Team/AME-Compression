@@ -4,7 +4,9 @@
     "resources": {
       "binaries/ffmpeg.exe": "ffmpeg.exe",
       "binaries/ffprobe.exe": "ffprobe.exe",
-      "binaries/*.dll": "."
+      "binaries/*.dll": ".",
+      "../LICENSE_FFMPEG.txt": "LICENSE_FFMPEG.txt",
+      "../THIRD_PARTY_LICENSES.md": "THIRD_PARTY_LICENSES.md"
     }
   }
 }
