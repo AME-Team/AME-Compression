@@ -2,6 +2,8 @@ import React, { useState, useEffect, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Save, RefreshCw, Moon, Sun, Monitor, Check, Loader2 } from 'lucide-react'
 import { api, initializeApi } from '../services/api'
+import { isTauriRuntime } from '../services/jobs'
+import { loadNativeSettings, saveNativeSettings } from '../services/settings'
 import type { AppSettings } from '../types'
 import {
   ACCENT_COLORS,
@@ -51,9 +53,15 @@ const SettingsView: React.FC<SettingsViewProps> = ({ onAppearanceChange }) => {
   const fetchSettings = useCallback(async () => {
     setLoading(true)
     try {
-      await initializeApi()
-      const response = await api.get<AppSettings>('/settings')
-      const fetched = response.data
+      const native = await loadNativeSettings()
+      let fetched: Partial<AppSettings>
+      if (native === null) {
+        await initializeApi()
+        const response = await api.get<AppSettings>('/settings')
+        fetched = response.data
+      } else {
+        fetched = native
+      }
       setSettings({
         ...DEFAULT_SETTINGS,
         ...fetched,
@@ -78,7 +86,11 @@ const SettingsView: React.FC<SettingsViewProps> = ({ onAppearanceChange }) => {
   const saveSettings = async (): Promise<void> => {
     setSaving(true)
     try {
-      await api.post<unknown>('/settings', settings)
+      if (isTauriRuntime()) {
+        await saveNativeSettings(settings)
+      } else {
+        await api.post<unknown>('/settings', settings)
+      }
       setMessage(t('settings.saved'))
 
       void i18n.changeLanguage(settings.language)
