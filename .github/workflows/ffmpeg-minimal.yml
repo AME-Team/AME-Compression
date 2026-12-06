@@ -66,17 +66,27 @@ jobs:
 
       - name: Collect the binaries and their DLLs
         run: |
+          # `ldd` returns the Windows-style path on this runner and may exit
+          # non-zero on unresolved imports, so the loop tolerates failures and
+          # the step decides at the end whether enough was collected.
+          set -uo pipefail
           mkdir -p out
           cp ffmpeg/ffmpeg.exe ffmpeg/ffprobe.exe out/
           cp ffmpeg/*.dll out/ 2>/dev/null || true
-          # The shared link also pulls DLLs from /mingw64/bin; ask the loader
-          # which ones instead of guessing package names.
           for exe in out/ffmpeg.exe out/ffprobe.exe; do
-            ldd "${exe}" | awk '/=> \//{print $3}' | grep -i '^/mingw64/' | while read -r dll; do
-              cp -n "${dll}" out/ 2>/dev/null || true
+            ldd "${exe}" 2>/dev/null | awk '/=> \//{print $3}' | while read -r dll; do
+              case "${dll}" in
+                */mingw64/*|*\\mingw64\\*) cp -n "${dll}" out/ 2>/dev/null || true ;;
+              esac
             done
           done
           ls -l out
+          count=$(ls out/*.dll 2>/dev/null | wc -l)
+          echo "collected ${count} DLLs"
+          if [ "${count}" -lt 5 ]; then
+            echo 'too few DLLs collected' >&2
+            exit 1
+          fi
 
       - name: Assert the build
         shell: pwsh
