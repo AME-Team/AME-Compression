@@ -15,3 +15,4 @@ pub mod output;
 pub mod resolution;
 pub mod shell;
 pub mod target;
+pub mod volume;
