@@ -674,34 +674,34 @@ const MediaView = React.forwardRef<MediaViewHandle, MediaViewProps>(({ onStateCh
 
         if (detectedType === 'video') {
           try {
-              const info = await probeMedia(inputPath)
-              const output = await outputPathFor(inputPath, outputContainer)
-              const audioKbps = parseInt(resolvedVideoAudioBitrate, 10)
-              await enqueueVideo({
-                input: inputPath,
-                output,
-                source_width: info.width ?? 0,
-                source_height: info.height ?? 0,
-                duration_us: info.duration > 0 ? Math.round(info.duration * 1_000_000) : null,
-                crf: fileCrf,
-                preset,
-                max_fps:
-                  maxFps === 'unlimited'
-                    ? null
-                    : Number.isFinite(parseInt(maxFps, 10))
-                      ? parseInt(maxFps, 10)
-                      : null,
-                ten_bit: tenBit,
-                visual_tuning: visualTuning,
-                audio_enabled: audioEnabled,
-                audio_bitrate_kbps: Number.isFinite(audioKbps) ? audioKbps : 192,
-                compression_mode: compressionMode,
-                target_size_bytes: resolvedTargetBytes,
-                target_size_percent: resolvedTargetPercent,
-                volume_gain_db: volumeGain,
-                denoise_level: fileDenoise.enabled ? fileDenoise.level : null,
-                resolution: resolution === 'original' ? null : resolution,
-              })
+            const info = await probeMedia(inputPath)
+            const output = await outputPathFor(inputPath, outputContainer)
+            const audioKbps = parseInt(resolvedVideoAudioBitrate, 10)
+            await enqueueVideo({
+              input: inputPath,
+              output,
+              source_width: info.width ?? 0,
+              source_height: info.height ?? 0,
+              duration_us: info.duration > 0 ? Math.round(info.duration * 1_000_000) : null,
+              crf: fileCrf,
+              preset,
+              max_fps:
+                maxFps === 'unlimited'
+                  ? null
+                  : Number.isFinite(parseInt(maxFps, 10))
+                    ? parseInt(maxFps, 10)
+                    : null,
+              ten_bit: tenBit,
+              visual_tuning: visualTuning,
+              audio_enabled: audioEnabled,
+              audio_bitrate_kbps: Number.isFinite(audioKbps) ? audioKbps : 192,
+              compression_mode: compressionMode,
+              target_size_bytes: resolvedTargetBytes,
+              target_size_percent: resolvedTargetPercent,
+              volume_gain_db: volumeGain,
+              denoise_level: fileDenoise.enabled ? fileDenoise.level : null,
+              resolution: resolution === 'original' ? null : resolution,
+            })
             startedCount += 1
           } catch (error) {
             console.error(`Failed to start compression for ${inputPath}`, error)
@@ -710,14 +710,14 @@ const MediaView = React.forwardRef<MediaViewHandle, MediaViewProps>(({ onStateCh
         } else {
           const fileAudioBitrate = getPerFileAudioBitrate(inputPath)
           try {
-              await enqueueAudio({
-                input: inputPath,
-                output: audioOutputPath(inputPath),
-                bitrate: fileAudioBitrate,
-                keep_metadata: keepMetadata,
-                volume_gain_db: volumeGain,
-                denoise_level: fileDenoise.enabled ? fileDenoise.level : null,
-              })
+            await enqueueAudio({
+              input: inputPath,
+              output: audioOutputPath(inputPath),
+              bitrate: fileAudioBitrate,
+              keep_metadata: keepMetadata,
+              volume_gain_db: volumeGain,
+              denoise_level: fileDenoise.enabled ? fileDenoise.level : null,
+            })
             startedCount += 1
           } catch (error) {
             console.error(`Failed to start compression for ${inputPath}`, error)
