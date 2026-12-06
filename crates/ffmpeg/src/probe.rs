@@ -152,17 +152,8 @@ pub fn parse_probe(json: &str) -> Result<MediaProbe, FfmpegError> {
         .transpose()?;
 
     Ok(MediaProbe {
-        duration_ms: video
-            .as_ref()
-            .and_then(|_| {
-                document
-                    .streams
-                    .iter()
-                    .find(|stream| {
-                        stream.codec_type.as_deref() == Some("video") && !stream.is_cover_art()
-                    })
-                    .and_then(|stream| parse_duration(stream.duration.as_deref()))
-            })
+        duration_ms: video_entry
+            .and_then(|stream| parse_duration(stream.duration.as_deref()))
             .or_else(|| {
                 parse_duration(
                     document
