@@ -257,10 +257,12 @@ def start_video_compression() -> tuple[Response, int]:
     # working route until the Python job layer is deleted in PR-C.
     if os.environ.get("AME_NATIVE_JOBS") == "1":
         return (
-            {
-                "error": "動画のエンコードはデスクトップアプリの enqueue_video に移行しました。",
-                "migrated_to": "enqueue_video",
-            },
+            jsonify(
+                {
+                    "error": "動画のエンコードはデスクトップアプリの enqueue_video に移行しました。",
+                    "migrated_to": "enqueue_video",
+                }
+            ),
             410,
         )
 

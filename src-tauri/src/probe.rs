@@ -36,6 +36,21 @@ pub struct ProbeView {
     pub size_bytes: Option<u64>,
 }
 
+/// Paths this process has promised to a job but has not created yet.
+fn reserved() -> &'static parking_lot::Mutex<std::collections::HashSet<PathBuf>> {
+    static RESERVED: std::sync::OnceLock<parking_lot::Mutex<std::collections::HashSet<PathBuf>>> =
+        std::sync::OnceLock::new();
+    RESERVED.get_or_init(|| parking_lot::Mutex::new(std::collections::HashSet::new()))
+}
+
+/// Releases a name once its job no longer needs it.
+///
+/// The Python tree releases on job completion; without it a repeated stem would
+/// keep counting up (`_2`, `_3`, ...) until the attempt limit.
+pub fn release_output_path(path: &Path) {
+    drop(reserved().lock().remove(path));
+}
+
 /// Probes a file with `ffprobe` and returns what the window needs.
 ///
 /// # Errors

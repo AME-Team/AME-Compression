@@ -112,6 +112,15 @@ pub struct JobView {
     pub kind: String,
 }
 
+/// Frees the output name this job reserved, on every exit path.
+struct OutputReservation(PathBuf);
+
+impl Drop for OutputReservation {
+    fn drop(&mut self) {
+        crate::probe::release_output_path(&self.0);
+    }
+}
+
 /// Runs `FFmpeg` for one queued job.
 #[derive(Debug)]
 pub struct FfmpegEncoder {
@@ -209,6 +218,9 @@ impl Encode for FfmpegEncoder {
         let Some(request) = job.payload.downcast_ref::<VideoJobRequest>() else {
             return JobOutcome::Failed("ジョブの内容を読み取れませんでした。".to_owned());
         };
+
+        // Every early return below frees the name the window reserved.
+        let _reservation = OutputReservation(request.output.clone());
 
         let gain = match request.volume_gain_db.as_deref().map(parse_volume_gain) {
             None => None,

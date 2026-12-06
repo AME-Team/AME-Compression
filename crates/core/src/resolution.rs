@@ -133,9 +133,9 @@ mod tests {
 #[must_use]
 pub fn parse_resolution(raw: &str) -> Option<(u32, u32)> {
     let text = raw.trim().to_ascii_lowercase();
-    if let Some((width, height)) = text.split_once('x') {
-        let width = width.trim().parse::<u32>().ok()?;
-        let height = height.trim().parse::<u32>().ok()?;
+    if let Some((left, right)) = text.split_once('x') {
+        let width = left.trim().parse::<u32>().ok()?;
+        let height = right.trim().parse::<u32>().ok()?;
         if width == 0 || height == 0 {
             return None;
         }
