@@ -1,0 +1,126 @@
+# =============================================================================
+# FFmpeg minimal build — LGPL, shared, only what the encoder commands use
+# =============================================================================
+# `release.yml` currently bundles BtbN's prebuilt shared build (52 MiB in the
+# installer). This workflow builds a stripped copy: `--disable-everything`
+# plus the decoders, encoders, filters, muxers and parsers the Rust code
+# calls. It uploads the result instead of touching the release, so a broken
+# configure cannot break a release; wiring it into `release.yml` is a
+# follow-up once the artifacts pass the capability assertions.
+# =============================================================================
+
+name: FFmpeg minimal build
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/ffmpeg-minimal.yml'
+      - 'scripts/ffmpeg-minimal.sh'
+
+concurrency:
+  group: ffmpeg-minimal-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build minimal FFmpeg (win64, shared, LGPL)
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up MSYS2
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: false
+          install: >-
+            git
+            make
+            diffutils
+            nasm
+            yasm
+            pkgconf
+            mingw-w64-x86_64-gcc
+            mingw-w64-x86_64-svt-av1
+            mingw-w64-x86_64-lame
+            mingw-w64-x86_64-dav1d
+            mingw-w64-x86_64-zlib
+
+      - name: Fetch the FFmpeg source
+        run: git clone --depth 1 --branch n8.1.4 https://git.ffmpeg.org/ffmpeg.git ffmpeg
+
+      - name: Configure the minimal build
+        run: bash scripts/ffmpeg-minimal.sh configure ffmpeg
+
+      - name: Build
+        run: bash scripts/ffmpeg-minimal.sh build ffmpeg
+
+      - name: Collect the binaries and their DLLs
+        run: |
+          # `ldd` returns the Windows-style path on this runner and may exit
+          # non-zero on unresolved imports, so the loop tolerates failures and
+          # the step decides at the end whether enough was collected.
+          set -uo pipefail
+          mkdir -p out
+          cp ffmpeg/ffmpeg.exe ffmpeg/ffprobe.exe out/
+          # The build drops each library beside its source directory
+          # (libavcodec/avcodec-62.dll) as well as an unversioned symlink-like
+          # copy; only the versioned file is the real library.
+          find ffmpeg -maxdepth 2 -name '*-[0-9]*.dll' -exec cp -n {} out/ \;
+          for exe in out/ffmpeg.exe out/ffprobe.exe; do
+            ldd "${exe}" 2>/dev/null | awk '/=> \//{print $3}' | while read -r dll; do
+              case "${dll}" in
+                */mingw64/*|*\\mingw64\\*) cp -n "${dll}" out/ 2>/dev/null || true ;;
+              esac
+            done
+          done
+          ls -l out
+          count=$(ls out/*.dll 2>/dev/null | wc -l)
+          echo "collected ${count} DLLs"
+          if [ "${count}" -lt 5 ]; then
+            echo 'too few DLLs collected' >&2
+            exit 1
+          fi
+
+      - name: Assert the build
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ffmpeg = 'out/ffmpeg.exe'
+          $version = (& $ffmpeg -hide_banner -version 2>&1 | Out-String)
+          if ($LASTEXITCODE -ne 0) { Write-Host $version; throw 'ffmpeg does not start' }
+          if ($version -match '--enable-gpl') { throw 'GPL build' }
+          $encoders = (& $ffmpeg -hide_banner -encoders 2>&1 | Out-String)
+          if ($LASTEXITCODE -ne 0 -or $encoders -notmatch 'libsvtav1') {
+            Write-Host $encoders
+          }
+          foreach ($codec in @('libsvtav1', 'libmp3lame', 'aac', 'pcm_s16le')) {
+            if (-not ($encoders -match "\s$codec\s")) { throw "encoder is missing: $codec" }
+          }
+          $filters = (& $ffmpeg -hide_banner -filters 2>&1 | Out-String)
+          foreach ($filter in @('volumedetect', 'afftdn', 'volume', 'scale', 'crop', 'aresample', 'transpose', 'hflip', 'vflip')) {
+            if (-not ($filters -match "\s$filter\s")) { throw "filter is missing: $filter" }
+          }
+          $muxers = (& $ffmpeg -hide_banner -muxers 2>&1 | Out-String)
+          foreach ($muxer in @('mp4', 'matroska', 'mp3', 'ipod', 'null')) {
+            if (-not ($muxers -match "\s$muxer\s")) { throw "muxer is missing: $muxer" }
+          }
+          & out/ffprobe.exe -hide_banner -version | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw 'ffprobe does not start' }
+          Get-ChildItem out | Select-Object Name, Length | Format-Table -AutoSize
+
+      - name: Upload the build
+        uses: actions/upload-artifact@v7
+        with:
+          name: ffmpeg-minimal-win64
+          path: out/*
+          if-no-files-found: error

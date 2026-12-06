@@ -9,17 +9,16 @@
 # `source` statements), NOT for stylistic preferences.
 # =============================================================================
 
-enable-all: true
+enable=all
 
-disable:
-  # These are shellcheck's own limitations, not stylistic preferences:
-  - SC1090  # "Can't follow non-constant source" — external/dynamic scripts
-  - SC1091  # Same as above (file path is computed at runtime)
+# These are shellcheck's own limitations, not stylistic preferences:
+# SC1090 can't follow non-constant source, SC1091 computes the path at runtime.
+disable=SC1090,SC1091
 
 # Treat all scripts as bash (we standardize on bash features)
-shell: bash
+shell=bash
 
-external-sources: true
+external-sources=true
 
 # GCC-style output for clear file:line:col references
-format: gcc
+format=gcc
