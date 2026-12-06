@@ -879,7 +879,7 @@ mod job_helpers_tests {
     fn video_request(input: &std::path::Path) -> VideoJobRequest {
         VideoJobRequest {
             input: input.to_path_buf(),
-            output: std::path::PathBuf::from("out.mkv"),
+            output: PathBuf::from("out.mkv"),
             source_width: 640,
             source_height: 480,
             duration_us: None,
@@ -930,7 +930,7 @@ mod job_helpers_tests {
 
     #[test]
     fn only_a_target_size_request_gets_a_bitrate_plan() {
-        let missing = std::path::PathBuf::from("no-such-input.mp4");
+        let missing = PathBuf::from("no-such-input.mp4");
         let mut request = video_request(&missing);
         request.compression_mode = Some("crf".to_owned());
         request.target_size_bytes = Some(1_000_000);
