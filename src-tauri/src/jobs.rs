@@ -870,9 +870,34 @@ mod job_helpers_tests {
     use std::path::PathBuf;
 
     use super::{
-        describe, describe_state, last_meaningful_line, prune_oldest, result_for, settings_path,
+        COMPRESSION_MODE_TARGET_SIZE, FfmpegEncoder, VideoJobRequest, describe, describe_state,
+        last_meaningful_line, measure_gain, prune_oldest, resolve_gain, result_for, settings_path,
         tick,
     };
+
+    /// A request with every field set to something harmless.
+    fn video_request(input: &std::path::Path) -> VideoJobRequest {
+        VideoJobRequest {
+            input: input.to_path_buf(),
+            output: std::path::PathBuf::from("out.mkv"),
+            source_width: 640,
+            source_height: 480,
+            duration_us: None,
+            crf: 30,
+            preset: 6,
+            max_fps: None,
+            ten_bit: false,
+            visual_tuning: false,
+            audio_enabled: true,
+            audio_bitrate_kbps: 192,
+            compression_mode: None,
+            target_size_bytes: None,
+            target_size_percent: None,
+            volume_gain_db: None,
+            denoise_level: None,
+            resolution: None,
+        }
+    }
 
     /// Answers every job with the outcome it was built with.
     struct FakeEncode(ame_jobs::JobOutcome);
@@ -886,6 +911,35 @@ mod job_helpers_tests {
         ) -> ame_jobs::JobOutcome {
             self.0.clone()
         }
+    }
+
+    #[test]
+    fn a_volume_setting_becomes_the_gain_to_apply() {
+        let missing = std::path::Path::new("no-such-input.mp4");
+
+        assert_eq!(resolve_gain(None, missing), Ok(None));
+        assert_eq!(resolve_gain(Some("3dB"), missing), Ok(Some(3.0)));
+        assert_eq!(resolve_gain(Some("1.5"), missing), Ok(Some(3.5)));
+        // Unreadable settings are named, not ignored.
+        let error = resolve_gain(Some("abc"), missing).expect_err("rejected");
+        assert!(error.contains("音量の指定を読み取れませんでした。"));
+        // `auto` on a file that cannot be measured leaves the audio alone.
+        assert_eq!(resolve_gain(Some("auto"), missing), Ok(None));
+        assert!(measure_gain(missing).is_none());
+    }
+
+    #[test]
+    fn only_a_target_size_request_gets_a_bitrate_plan() {
+        let missing = std::path::PathBuf::from("no-such-input.mp4");
+        let mut request = video_request(&missing);
+        request.compression_mode = Some("crf".to_owned());
+        request.target_size_bytes = Some(1_000_000);
+
+        assert!(matches!(FfmpegEncoder::bitrate_plan(&request), Ok(None)));
+
+        request.compression_mode = Some(COMPRESSION_MODE_TARGET_SIZE.to_owned());
+        // The input does not exist, so planning has to report why.
+        assert!(FfmpegEncoder::bitrate_plan(&request).is_err());
     }
 
     #[test]
