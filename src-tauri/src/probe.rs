@@ -85,10 +85,10 @@ pub fn probe_media(path: String) -> Result<ProbeView, String> {
         .or_else(|| probe.bit_rate.map(|value| (Some(value), true)))
         .unwrap_or_else(|| {
             let size = probe.size_bytes;
-            let seconds = probe
+            let duration_secs = probe
                 .duration_ms
                 .map(|millis| Duration::from_millis(millis).as_secs_f64());
-            match (size, seconds) {
+            match (size, duration_secs) {
                 (Some(bytes), Some(seconds)) if seconds > 0.0 => {
                     let bits = bytes.saturating_mul(8);
                     let rate = bits
