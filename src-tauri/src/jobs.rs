@@ -297,31 +297,25 @@ impl FfmpegEncoder {
         let Ok(metadata) = std::fs::metadata(output) else {
             return;
         };
-        let output_bytes = metadata.len();
-        let _previous = self.results.lock().insert(
-            id,
-            JobResult {
-                output_bytes,
-                target_size_achieved: target.map(|limit| output_bytes <= limit),
-            },
-        );
+        let _previous = self
+            .results
+            .lock()
+            .insert(id, result_for(metadata.len(), target));
         self.prune_results();
     }
 
     /// Keeps the result map bounded, mirroring the queue's history limit.
-    #[expect(
-        clippy::significant_drop_tightening,
-        reason = "the prune must decide and remove under one lock"
-    )]
     fn prune_results(&self) {
         const KEEP: usize = 32;
-        let mut results = self.results.lock();
-        while results.len() > KEEP {
-            let Some(oldest) = results.keys().min().copied() else {
-                break;
-            };
-            let _removed = results.remove(&oldest);
-            let _dropped = self.kinds.lock().remove(&oldest);
+        // One guard at a time: the ids to drop come from `results`, and `kinds`
+        // drops exactly those, so the two maps cannot drift apart.
+        let dropped = prune_oldest(&mut self.results.lock(), KEEP);
+        if dropped.is_empty() {
+            return;
+        }
+        let mut kinds = self.kinds.lock();
+        for id in dropped {
+            let _removed = kinds.remove(&id);
         }
     }
 }
@@ -550,10 +544,9 @@ impl JobSettings {
     /// Where the Flask tree keeps `settings.json` on this platform.
     #[must_use]
     pub fn default_path() -> Option<PathBuf> {
-        let base = std::env::var_os("APPDATA")
-            .map(PathBuf::from)
-            .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))?;
-        Some(base.join("AmeCompression").join("settings.json"))
+        let appdata = std::env::var_os("APPDATA").map(PathBuf::from);
+        let home = std::env::var_os("HOME").map(PathBuf::from);
+        settings_path(appdata, home)
     }
 }
 
@@ -716,6 +709,36 @@ impl AppJobs {
 /// `FFmpeg` ends with the reason and fills the rest with banner noise, so the
 /// last non-empty line is the one worth showing; the full log stays available
 /// to the caller for logs.
+/// Packs the finished file's size and whether it met the requested target.
+fn result_for(output_bytes: u64, target: Option<u64>) -> JobResult {
+    JobResult {
+        output_bytes,
+        // A file exactly at the limit counts as within it.
+        target_size_achieved: target.map(|limit| output_bytes <= limit),
+    }
+}
+
+/// Drops the lowest-numbered entries until at most `keep` remain and returns
+/// the ids it removed, so a second map can drop the same ones.
+fn prune_oldest<T>(entries: &mut std::collections::HashMap<u64, T>, keep: usize) -> Vec<u64> {
+    let mut dropped = Vec::new();
+    while entries.len() > keep {
+        let Some(oldest) = entries.keys().min().copied() else {
+            break;
+        };
+        let _removed = entries.remove(&oldest);
+        dropped.push(oldest);
+    }
+    dropped
+}
+
+/// `%APPDATA%\AmeCompression\settings.json`, or `~/.config/...` without it.
+fn settings_path(appdata: Option<PathBuf>, home: Option<PathBuf>) -> Option<PathBuf> {
+    let base = appdata.or_else(|| home.map(|base| base.join(".config")))?;
+    Some(base.join("AmeCompression").join("settings.json"))
+}
+
+/// The last line of the encoder log that says something, for the failure card.
 fn last_meaningful_line(log: &ame_ffmpeg::LogTail) -> String {
     log.joined()
         .lines()
@@ -831,6 +854,122 @@ pub fn worker_error(state: State<'_, AppJobs>) -> Result<Option<String>, String>
 )]
 pub fn list_jobs(state: State<'_, AppJobs>) -> Result<Vec<JobView>, String> {
     Ok(state.snapshots())
+}
+
+#[cfg(test)]
+mod job_helpers_tests {
+    use std::collections::HashMap;
+    use std::path::PathBuf;
+
+    use super::{
+        describe, describe_state, last_meaningful_line, prune_oldest, result_for, settings_path,
+    };
+
+    #[test]
+    fn the_recorded_result_says_whether_the_target_was_met() {
+        let hit = result_for(1_000, Some(1_000));
+        assert_eq!(hit.output_bytes, 1_000);
+        assert_eq!(hit.target_size_achieved, Some(true));
+
+        let missed = result_for(1_001, Some(1_000));
+        assert_eq!(missed.target_size_achieved, Some(false));
+
+        let open_ended = result_for(1_000, None);
+        assert_eq!(open_ended.target_size_achieved, None);
+    }
+
+    #[test]
+    fn a_finished_job_event_carries_the_state_the_window_switches_on() {
+        let id = ame_jobs::JobId::from_value(7);
+        let completed = describe(id, &super::JobOutcome::Completed);
+        assert_eq!((completed.id, completed.state.as_str()), (7, "completed"));
+        assert_eq!(completed.message, None);
+
+        let cancelled = describe(id, &super::JobOutcome::Cancelled);
+        assert_eq!(cancelled.state, "cancelled");
+        assert_eq!(cancelled.message, None);
+
+        let failed = describe(id, &super::JobOutcome::Failed("disk full".to_owned()));
+        assert_eq!(failed.state, "failed");
+        assert_eq!(failed.message.as_deref(), Some("disk full"));
+    }
+
+    #[test]
+    fn every_queue_state_maps_to_the_name_the_window_expects() {
+        assert_eq!(describe_state(&ame_jobs::JobState::Queued), "queued");
+        assert_eq!(describe_state(&ame_jobs::JobState::Running), "running");
+        assert_eq!(describe_state(&ame_jobs::JobState::Completed), "completed");
+        assert_eq!(
+            describe_state(&ame_jobs::JobState::Failed("boom".to_owned())),
+            "failed"
+        );
+        assert_eq!(describe_state(&ame_jobs::JobState::Cancelled), "cancelled");
+    }
+
+    #[test]
+    fn pruning_keeps_the_newest_entries() {
+        let mut entries: HashMap<u64, u8> = (0..40).map(|id| (id, 0)).collect();
+
+        let dropped = prune_oldest(&mut entries, 32);
+
+        assert_eq!(dropped, (0..8).collect::<Vec<u64>>());
+        assert_eq!(entries.len(), 32);
+        assert_eq!(entries.keys().min().copied(), Some(8));
+        assert_eq!(entries.keys().max().copied(), Some(39));
+    }
+
+    #[test]
+    fn pruning_leaves_a_short_map_alone() {
+        let mut entries: HashMap<u64, u8> = (0..32).map(|id| (id, 0)).collect();
+
+        assert_eq!(prune_oldest(&mut entries, 32).len(), 0);
+        assert_eq!(entries.len(), 32);
+        let mut empty: HashMap<u64, u8> = HashMap::new();
+        assert_eq!(prune_oldest(&mut empty, 0).len(), 0);
+        assert_eq!(empty.len(), 0);
+    }
+
+    #[test]
+    fn the_failure_reason_is_the_last_line_with_content() {
+        let mut log = ame_ffmpeg::LogTail::new(16);
+        log.push("frame= 10");
+        log.push("Error opening output files: Invalid argument");
+        log.push("   ");
+        log.push("");
+
+        assert_eq!(
+            last_meaningful_line(&log),
+            "Error opening output files: Invalid argument"
+        );
+
+        let empty = ame_ffmpeg::LogTail::new(4);
+        assert_eq!(last_meaningful_line(&empty), "理由は不明です");
+    }
+
+    #[test]
+    fn settings_land_under_appdata_when_it_exists() {
+        let path = settings_path(Some(PathBuf::from(r"C:\Users\a\AppData\Roaming")), None);
+
+        assert_eq!(
+            path,
+            Some(PathBuf::from(
+                r"C:\Users\a\AppData\Roaming\AmeCompression\settings.json"
+            ))
+        );
+    }
+
+    #[test]
+    fn settings_fall_back_to_the_config_directory() {
+        let path = settings_path(None, Some(PathBuf::from("/home/a")));
+
+        assert_eq!(
+            path,
+            Some(PathBuf::from(
+                "/home/a/.config/AmeCompression/settings.json"
+            ))
+        );
+        assert_eq!(settings_path(None, None), None);
+    }
 }
 
 #[cfg(test)]
