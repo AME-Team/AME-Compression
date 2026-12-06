@@ -13,7 +13,7 @@ src="${2:?usage: ffmpeg-minimal.sh configure|build <src>}"
 
 # Decoders: inputs the app accepts (see AGENTS.md supported formats).
 DECODERS=(
-  h264 hevc av1 wmv3 wmv2 flv mpeg4 prores mjpeg vp8 vp9
+  h264 hevc libdav1d wmv3 wmv2 flv mpeg4 prores mjpeg vp8 vp9
   aac mp3 flac wmav1 wmav2 wmapro ape alac pcm_s16le pcm_s24le pcm_f32le
 )
 

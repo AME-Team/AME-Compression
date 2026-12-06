@@ -73,8 +73,9 @@ jobs:
           mkdir -p out
           cp ffmpeg/ffmpeg.exe ffmpeg/ffprobe.exe out/
           # The build drops each library beside its source directory
-          # (libavcodec/avcodec-62.dll), not in the top-level directory.
-          find ffmpeg -maxdepth 2 -name '*.dll' -exec cp -n {} out/ \;
+          # (libavcodec/avcodec-62.dll) as well as an unversioned symlink-like
+          # copy; only the versioned file is the real library.
+          find ffmpeg -maxdepth 2 -name '*-[0-9]*.dll' -exec cp -n {} out/ \;
           for exe in out/ffmpeg.exe out/ffprobe.exe; do
             ldd "${exe}" 2>/dev/null | awk '/=> \//{print $3}' | while read -r dll; do
               case "${dll}" in
