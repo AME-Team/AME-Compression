@@ -48,7 +48,7 @@ fn reserved() -> &'static parking_lot::Mutex<std::collections::HashSet<PathBuf>>
 /// The Python tree releases on job completion; without it a repeated stem would
 /// keep counting up (`_2`, `_3`, ...) until the attempt limit.
 pub fn release_output_path(path: &Path) {
-    drop(reserved().lock().remove(path));
+    let _removed = reserved().lock().remove(path);
 }
 
 /// Probes a file with `ffprobe` and returns what the window needs.
@@ -114,6 +114,6 @@ pub fn output_path_for(input: String, container: String) -> Result<String, Strin
     .ok_or_else(|| {
         "出力ファイル名を決められませんでした。同じ名前のファイルが多すぎます。".to_owned()
     })?;
-    drop(reserved().lock().insert(path.clone()));
+    let _inserted = reserved().lock().insert(path.clone());
     Ok(path.to_string_lossy().into_owned())
 }
