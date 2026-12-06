@@ -106,7 +106,7 @@ AmeCompression/
 - **AAC** をビデオ内のオーディオトラックに使用。オーディオ専用ファイルは **libmp3lame** を使用。
 - **音量のノーマライズ**。FFmpegの `volumedetect` を使用した自動ゲイン分析。ターゲット： クリッピング防止付きでスピーチ/会話向けに -16 dB。
 - **ノイズ除去**。設定可能なレベル（0.0〜1.0）の `afftdn` フィルター。
-  UI側の値（0.0〜1.0）は、`nr = max(0.01, denoise_level * 97)` に変換してFFmpegの `nr` パラメータ（0.01〜97 dB）にマッピングされます（`backend/volume.py:build_audio_filter()` を参照）。
+  UI側の値（0.0〜1.0）は、`nr = max(0.01, denoise_level * 97)` に変換してFFmpegの `nr` パラメータ（0.01〜97 dB）にマッピングされます（`crates/ffmpeg/src/command.rs:build_audio_filter()` を参照）。
   **絶対に** UIの生値をそのまま `nr` として渡さないでください。常にこの変換を適用してください。
 - **出力コンテナ**。動画は **MP4（既定）または MKV** に限定します。AV1 + AACをWebMに格納できないため、入力の拡張子は引き継ぎません。
 - **解像度スケーリング**。アスペクト比を維持し、エンコード効率のために偶数の寸法を強制します。最大： 4K (3840×2160)。
@@ -143,7 +143,7 @@ let value = something().unwrap();
 #[expect(clippy::disallowed_methods, reason = "FFmpeg の起動はこのラッパーだけが行う")]
 ```
 
-**型エラーやリント警告が発生した場合は、その根本原因を修正してください。** コードを再構築する、`frontend/src/types/index.ts` や `backend/models.py` の型定義を修正する、あるいはコードを書き直してください。
+**型エラーやリント警告が発生した場合は、その根本原因を修正してください。** コードを再構築する、`frontend/src/types/index.ts` とRust側の型定義を修正する、あるいはコードを書き直してください。
 
 エラー抑制コメントを使用するいかなる理由も認められません。
 
@@ -165,16 +165,16 @@ let value = something().unwrap();
 1. **このファイル** (`AGENTS.md`) と `CONTRIBUTING.md` をすべて通読してください。
 2. **`.gemini/styleguide.md`** を読み、プロジェクト特有の規約を確認してください。
 3. **周囲のコードを理解してください。** 新しいコードを導入する前に、隣接するファイルを確認し、インポートをチェックし、既存のパターンを学んでください。
-4. **既存の型を確認してください。** 新しい型を作成する前に、`frontend/src/types/index.ts` と `backend/models.py` を確認してください。
+4. **既存の型を確認してください。** 新しい型を作成する前に、`frontend/src/types/index.ts` とRust側の型を確認してください。
 
 ### 5.2 コードジェネレーションチェックリスト
 
 生成するすべてのコードは、以下のすべてをクリアしなければなりません：
 
-- [ ] **リントエラーなし:** `ruff check` / `eslint --max-warnings=0` / `cargo clippy -D warnings` — 警告ゼロ、エラーゼロ
-- [ ] **フォーマットエラーなし:** `ruff format --check` / `prettier --check` / `cargo fmt --check` — 差分ゼロ
-- [ ] **型エラーなし:** `pyright --warnings` / `tsc --noEmit` — エラーゼロ、警告ゼロ
-- [ ] **テスト通過:** `pytest tests -v` / `cargo nextest run --workspace` / 関連するフロントエンドテストの合格
+- [ ] **リントエラーなし:** `eslint --max-warnings=0` / `cargo clippy -D warnings` — 警告ゼロ、エラーゼロ
+- [ ] **フォーマットエラーなし:** `prettier --check` / `cargo fmt --check` — 差分ゼロ
+- [ ] **型エラーなし:** `tsc --noEmit` — エラーゼロ、警告ゼロ
+- [ ] **テスト通過:** `cargo nextest run --workspace` / `npm --prefix frontend run test` の合格
 - [ ] **エラー抑制コメントなし:** `# type: ignore`, `# noqa`, `eslint-disable`, `@ts-ignore`, `#[allow]` がゼロであること
 - [ ] **国際化 (i18n) の完了:** 新しく追加されたすべての表示文字列が `en.json` と `ja.json` の両方に定義されていること
 - [ ] **エラーハンドリング:** 外部呼び出し（サブプロセス、HTTP、ファイルI/O）はすべてtry-except等で囲み、個別の例外処理を行うこと
@@ -184,10 +184,10 @@ let value = something().unwrap();
 
 ```bash
 # バックエンド
-uv run ruff check backend tests
-uv run ruff format --check backend tests
-uv run pyright --warnings
-uv run pytest tests -v
+cargo clippy --workspace --all-targets -- -D warnings
+npm --prefix frontend run lint:strict
+npm --prefix frontend run typecheck
+cargo nextest run --workspace
 
 # フロントエンド
 cd frontend && npm run lint:strict
@@ -213,11 +213,11 @@ cargo mutants --in-diff <(git diff origin/main...HEAD)
 
 このプロジェクトは二重ゲート（Dual-Gate）方式でコード品質を担保しています。ローカルの静的解析 + AIレビュー（Gate 1）と、CI上のPRレビュー（Gate 2）の二段構えです。
 
-- **Gate 1（pre-commit / ローカル）:** `git commit` 時に前段の静的解析（ruff / mypy / semgrep）を全てpassした場合のみAIレビューが実行されます。CRITICAL/HIGH/MIDDLE指摘があればコミットをブロックします（LOWのみ2回連続で無限ループ回避）。`SKIP=ai-precommit-review` による迂回は禁止です。
+- **Gate 1（pre-commit / ローカル）:** `git commit` 時に前段の静的解析（clippy / eslint / tscなど）を全てpassした場合のみAIレビューが実行されます。CRITICAL/HIGH/MIDDLE指摘があればコミットをブロックします（LOWのみ2回連続で無限ループ回避）。`SKIP=ai-precommit-review` による迂回は禁止です。
 - **Gate 2（PR / CI）:** PRコメントで `/request-review`（`/review` も可）と入力するとCIでレビューが実行されます。静的解析エラーが1件でもある場合はCircuit BreakerによりAIレビューをスキップします。
 - **返信サイクル:** 指摘スレッドに `@ame-ai-reviewer 修正しました` と返信すると、そのスレッドのみ再評価されLGTMまたは追加指摘が返ります。LGTM後はResolveし、全スレッドResolve後に再レビューを依頼します。
 - **設定:** `.ame-review/config.json`（版管理対象）。個人のエンジン・モデル上書きは `.ame-review/config.user.json`（gitignore対象）。CIのエンジン・モデルはGitHub **Variables**（`REVIEW_ENGINE` / `REVIEW_MODEL` / `REPLY_MODEL` / `REVIEW_THINKING`）、認証は **Secrets**（`AME_AI_REVIEWER_APP_ID` / `AME_AI_REVIEWER_APP_PRIVATE_KEY` / `OPENCODE_AUTH_B64`）で管理します。
-- **フックのインストール:** `uv run pre-commit install --install-hooks -t pre-commit -t commit-msg -t pre-push -t post-commit`（`-t post-commit` はstreakリセットに必須）。
+- **フックのインストール:** `pre-commit install --install-hooks -t pre-commit -t commit-msg -t pre-push -t post-commit`（`-t post-commit` はstreakリセットに必須）。
 - **review_prompt.txt:** AIレビューの観点は `.ame-review/review_prompt.txt` で定義しています。本プロジェクト固有の規約（§3品質基準、§4禁止事項、§6コーディング規約）が組み込まれています。出力フォーマットセクションは変更しないでください（パース処理が壊れます）。
 
 ---

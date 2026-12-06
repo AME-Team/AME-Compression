@@ -25,7 +25,7 @@ npm ci --prefix frontend
 
 # pre-commit フックのインストール (任意ですが推奨します)
 # post-commit フックは AI レビューの streak リセットに必須です
-uv run pre-commit install --install-hooks -t pre-commit -t commit-msg -t pre-push -t post-commit
+pre-commit install --install-hooks -t pre-commit -t commit-msg -t pre-push -t post-commit
 ```
 
 ### プロジェクト構造
@@ -37,8 +37,6 @@ AmeCompression/
 ├── src-tauri/              # Tauri 2 のシェルとコマンド (Rust, Phase 1)
 ├── frontend/               # React + TypeScript インターフェース
 │   └── src/                # React ソースコード
-├── backend/                # Python バックエンド (移行完了まで保守のみ)
-├── tests/                  # pytest (移行完了まで保守のみ)
 ├── scripts/                # ビルドおよびユーティリティスクリプト
 └── Cargo.toml              # Cargo workspace と lint ゲート
 ```
@@ -63,18 +61,6 @@ git checkout -b feature/your-feature-name
 コミットする前に、すべての品質チェックを実行してください。
 
 ```bash
-# バックエンド: 静的解析（リント）
-uv run ruff check backend tests
-
-# バックエンド: フォーマットチェック
-uv run ruff format --check backend tests
-
-# バックエンド: 型チェック
-uv run pyright --warnings
-
-# バックエンド: テストの実行
-uv run pytest tests -v
-
 # フロントエンド: 静的解析（リント）
 cd frontend && npm run lint:strict
 
@@ -114,7 +100,7 @@ git push -u origin feature/your-feature-name
 
 ### Gate 1: pre-commit（ローカル）
 
-`git commit` 時にローカルでAIレビューが走ります。前段の静的解析（ruff / mypy / semgrep等）を全てpassした場合のみAIレビューが実行されます。
+`git commit` 時にローカルでAIレビューが走ります。前段の静的解析（clippy / eslint / tscなど）を全てpassした場合のみAIレビューが実行されます。
 
 - 指摘がある場合はコミットをブロックし、`CRITICAL` / `HIGH` / `MIDDLE` / `LOW` の重大度で指摘を表示します。
 - `LOW` のみの指摘が2回連続した場合は無限ループ回避のためコミットが通ります。
@@ -143,30 +129,27 @@ PRコメントでスラッシュコマンドを入力するとCI上でAIレビ�
 
 ## コーディング規約 (Coding Conventions)
 
-### Python スタイル
+### スタイル
 
-- [PEP 8](https://peps.python.org/pep-0008/) スタイルガイドラインに従ってください。
-- 静的解析とフォーマットには `ruff` を使用してください。
-- 1行の長さは最大100文字です。
-- 文字列にはダブルクォーテーション（`"`）を使用してください。
-- 関数のシグネチャには型ヒントを使用してください。
+- 静的解析は`pre-commit run --all-files`に集約しています（Rust: clippy / rustfmt、フロント： eslint / prettier）。
+- Rustの整形は`cargo fmt`、フロントの整形は`prettier`に従ってください。
+- Rustの公開APIにはdocコメント（`///`）を付け、`cargo doc`の警告をゼロにしてください。
 
 ### コード品質
 
-- すべてのコードは警告やエラーなしで `ruff check` をパスする必要があります。
-- すべてのコードは `ruff format --check` をパスする必要があります。
-- すべてのコードは `pyright --warnings` をパスする必要があります（警告はエラーとして扱われます）。
+- Rustは `cargo clippy -D warnings` をパスする必要があります。
+- Rustの`cargo fmt --check`とフロントの`prettier --check`をパスさせてください。
+- フロントのコードは `tsc --noEmit` をパスさせてください（警告はエラーとして扱います）。
 - フロントエンドのコードは `eslint --max-warnings=0` をパスする必要があります。
 - フロントエンドのコードは `prettier --check` をパスする必要があります。
-- エラーを抑制するために `# type: ignore`、`# noqa`、`eslint-disable` などを使用**しないで**ください。すべてのエラーは適切に修正する必要があります。エラー抑制用のコメントは厳しく禁止されています。
+- エラーを抑制するために `#[allow]`、`eslint-disable` などを使用**しないで**ください（Rustは`#[expect(..., reason = "...")]`のみ許可）。すべてのエラーは適切に修正する必要があります。エラー抑制用のコメントは厳しく禁止されています。
 - すべてのテストに合格する必要があります。
 
 ### テスト
 
 - 新しい機能を追加した場合は、テストを記述してください。
-- テストファイルは `tests/` ディレクトリに配置してください。
-- 命名規則 `test_<module_name>.py` に従ってください。
-- 共通のセットアップには、`conftest.py` で定義されているpytestフィクスチャを使用してください。
+- Rustのテストは対象モジュール内の`#[cfg(test)]`に置き、`cargo nextest run --workspace`で実行します。
+- フロントのテストは`frontend/src`内の`*.test.ts`に置き、`npm --prefix frontend run test`で実行します。
 
 ### 国際化 (i18n)
 
