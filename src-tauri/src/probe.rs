@@ -164,3 +164,57 @@ pub fn output_path_for(input: String, container: String) -> Result<String, Strin
     let _inserted = reserved().lock().insert(path.clone());
     Ok(path.to_string_lossy().into_owned())
 }
+
+/// Volume analysis result for the window.
+#[derive(Debug, Clone, Serialize)]
+pub struct VolumeView {
+    /// Mean level in dB.
+    pub mean_db: f64,
+    /// Peak level in dB.
+    pub max_db: f64,
+    /// Gain that reaches the target without clipping.
+    pub recommended_gain: f64,
+}
+
+/// Measures a file's level with `volumedetect`.
+///
+/// # Errors
+///
+/// Returns a user-facing message when `FFmpeg` cannot run or does not report
+/// both levels.
+#[tauri::command]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Tauri injects command arguments by value"
+)]
+pub fn analyze_volume(path: String) -> Result<VolumeView, String> {
+    let args: Vec<std::ffi::OsString> = [
+        "ffmpeg",
+        "-i",
+        path.as_str(),
+        "-vn",
+        "-sn",
+        "-dn",
+        "-af",
+        "volumedetect",
+        "-f",
+        "null",
+        "-",
+    ]
+    .into_iter()
+    .map(std::ffi::OsString::from)
+    .collect();
+    let Some(process) = ame_ffmpeg::encode::command_from_args(&args) else {
+        return Err("FFmpeg の起動引数を組み立てられませんでした。".to_owned());
+    };
+    let cancel = ame_ffmpeg::CancelToken::new();
+    let outcome = ame_ffmpeg::run_encode(process, &cancel, &mut |_update| {})
+        .map_err(|error| format!("音量を解析できませんでした（{error}）。"))?;
+    let levels = ame_ffmpeg::parse_volumedetect(&outcome.log.joined())
+        .ok_or_else(|| "音量を解析できませんでした（測定値が出力されませんでした）。".to_owned())?;
+    Ok(VolumeView {
+        mean_db: levels.mean_db,
+        max_db: levels.max_db,
+        recommended_gain: ame_core::volume::recommended_gain(levels.mean_db, levels.max_db),
+    })
+}

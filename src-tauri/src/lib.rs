@@ -92,7 +92,8 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             jobs::list_jobs,
             jobs::worker_error,
             probe::probe_media,
-            probe::output_path_for
+            probe::output_path_for,
+            probe::analyze_volume
         ])
         .build(tauri::generate_context!())?;
     app.run(|handle, event| {
