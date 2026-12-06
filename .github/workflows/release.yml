@@ -75,7 +75,7 @@ jobs:
       # `beforeBuildCommand` in tauri.conf.json builds the frontend, so this
       # step also produces the assets the webview embeds.
       - name: Build the installers
-        run: npm run tauri build
+        run: npm run tauri build -- --config src-tauri/tauri.bundle.json
 
       - name: Upload the installers
         uses: actions/upload-artifact@v7

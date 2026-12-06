@@ -28,7 +28,6 @@
   "bundle": {
     "active": true,
     "targets": ["nsis", "msi"],
-    "icon": ["icons/icon.ico"],
-    "resources": ["binaries/ffmpeg.exe", "binaries/ffprobe.exe"]
+    "icon": ["icons/icon.ico"]
   }
 }
