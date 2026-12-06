@@ -4,7 +4,6 @@ from typing import Any
 from flask import Flask
 from flask_cors import CORS
 
-from .blueprints.jobs import jobs_bp
 from .blueprints.media import media_bp
 from .blueprints.settings import settings_bp
 from .config import config_by_name
@@ -40,7 +39,6 @@ def create_app(config_name: str | dict[str, Any] = "dev") -> Flask:
 
     job_runner.start_cleanup_thread()
 
-    app.register_blueprint(jobs_bp, url_prefix="/api/jobs")
     app.register_blueprint(media_bp, url_prefix="/api/media")
     app.register_blueprint(settings_bp, url_prefix="/api/settings")
 
