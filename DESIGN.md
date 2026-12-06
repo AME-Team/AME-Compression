@@ -172,7 +172,7 @@ letter-spacing: 0.18px;
 
 ### 6.1 テーマ切替フロー
 
-1. バックエンドは `appearance_mode`（`'light'` | `'dark'` | `'system'`）を `backend/settings.py` で永続化
+1. Tauriのコマンドは `appearance_mode`（`'light'` | `'dark'` | `'system'`）を `src-tauri/src/settings.rs` で永続化
 2. フロントエンド起動時（`App.tsx`）、設定を取得し `document.documentElement.setAttribute('data-theme', ...)` で適用
 3. `'system'` 選択時は `window.matchMedia('(prefers-color-scheme: dark)')` で実際のテーマを解決
 4. Tauriのコマンド経由で背景色を同期（`set_theme_color`）
