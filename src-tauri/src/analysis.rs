@@ -16,6 +16,8 @@ use serde_json::{Value, json};
 /// What the window gets back from a video analysis.
 #[derive(Debug, Serialize)]
 pub struct QualityView {
+    /// Always `video`; the window branches on this before applying a CRF.
+    pub media_type: String,
     /// `success` or `error`.
     pub status: String,
     /// Suggested CRF.
@@ -37,6 +39,8 @@ pub struct QualityView {
 /// What the window gets back from an audio analysis.
 #[derive(Debug, Serialize)]
 pub struct AudioQualityView {
+    /// Always `audio`; the window branches on this before applying a bitrate.
+    pub media_type: String,
     /// `success` or `error`.
     pub status: String,
     /// MP3 bitrate to use, in kbps.
@@ -69,26 +73,62 @@ fn probe(path: &Path) -> Result<MediaProbe, String> {
         .map_err(|error| format!("ファイルの情報を読み取れませんでした（{error}）。"))
 }
 
-/// Metadata as the window's analysis panel expects it.
+/// Rounds to four decimals, the precision Python reports `bpp` at.
+fn round_to_four(value: f64) -> f64 {
+    (value * 10_000.0).round() / 10_000.0
+}
+
+/// Bitrate the panel should show: stream, then container, then size over time.
 #[expect(
     clippy::as_conversions,
     clippy::cast_precision_loss,
-    reason = "durations are far below the 2^52 where f64 is still exact"
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "bitrates and durations stay far inside the exact range of f64"
 )]
-fn metadata_of(probe: &MediaProbe, path: &Path) -> Value {
+fn bit_rate_for(stream: Option<u64>, probe: &MediaProbe) -> Option<u64> {
+    stream.or(probe.bit_rate).or_else(|| {
+        let seconds = probe.duration_ms? as f64 / 1000.0;
+        if seconds <= 0.0 {
+            return None;
+        }
+        let bytes = probe.size_bytes? as f64;
+        Some((bytes * 8.0 / seconds) as u64)
+    })
+}
+
+/// Metadata for a video, keyed as Python keys it.
+#[expect(
+    clippy::as_conversions,
+    clippy::cast_precision_loss,
+    reason = "durations stay far below the 2^52 where f64 is still exact"
+)]
+fn video_metadata(probe: &MediaProbe) -> Value {
     let video = probe.video.as_ref();
-    let audio = probe.audio.as_ref();
     json!({
-        "path": path.display().to_string(),
-        "duration": probe.duration_ms.map(|ms| ms as f64 / 1000.0),
-        "size_bytes": probe.size_bytes,
-        "bit_rate": probe.bit_rate,
         "width": video.map(|stream| stream.width),
         "height": video.map(|stream| stream.height),
         "fps": video.and_then(|stream| stream.frame_rate),
+        "duration": probe.duration_ms.map(|ms| ms as f64 / 1000.0),
+        "bit_rate": bit_rate_for(video.and_then(|stream| stream.bit_rate), probe),
         "codec_name": video.map(|stream| stream.codec.clone()),
+    })
+}
+
+/// Metadata for an audio file, keyed as Python keys it.
+#[expect(
+    clippy::as_conversions,
+    clippy::cast_precision_loss,
+    reason = "durations stay far below the 2^52 where f64 is still exact"
+)]
+fn audio_metadata(probe: &MediaProbe) -> Value {
+    let audio = probe.audio.as_ref();
+    json!({
+        "codec_name": audio.map(|stream| stream.codec.clone()),
         "sample_rate": audio.and_then(|stream| stream.sample_rate),
         "channels": audio.and_then(|stream| stream.channels),
+        "duration": probe.duration_ms.map(|ms| ms as f64 / 1000.0),
+        "bit_rate": bit_rate_for(audio.and_then(|stream| stream.bit_rate), probe),
     })
 }
 
@@ -106,9 +146,10 @@ fn metadata_of(probe: &MediaProbe, path: &Path) -> Value {
 pub fn analyze_quality(path: String) -> Result<QualityView, String> {
     let file = PathBuf::from(&path);
     let probe = probe(&file)?;
-    let metadata = metadata_of(&probe, &file);
+    let metadata = video_metadata(&probe);
     let Some(video) = probe.video.as_ref() else {
         return Ok(QualityView {
+            media_type: "video".to_owned(),
             status: "error".to_owned(),
             recommended_crf: DEFAULT_CRF,
             recommend_denoise: false,
@@ -121,6 +162,7 @@ pub fn analyze_quality(path: String) -> Result<QualityView, String> {
     };
     let Some(bit_rate) = video.bit_rate else {
         return Ok(QualityView {
+            media_type: "video".to_owned(),
             status: "success".to_owned(),
             recommended_crf: DEFAULT_CRF,
             recommend_denoise: false,
@@ -136,13 +178,14 @@ pub fn analyze_quality(path: String) -> Result<QualityView, String> {
     let crf = recommended_crf(bpp);
     let denoise = recommend_denoise(bpp);
     Ok(QualityView {
+        media_type: "video".to_owned(),
         status: "success".to_owned(),
         recommended_crf: crf,
         recommend_denoise: denoise,
         denoise_level: denoise.then_some(DEFAULT_DENOISE_LEVEL),
         recommended_volume_gain: crate::probe::measure_levels(&file)
             .map(|levels| ame_core::volume::recommended_gain(levels.mean_db, levels.max_db)),
-        bpp,
+        bpp: round_to_four(bpp),
         reason: quality_reason(video.width, video.height, bit_rate, bpp, crf),
         metadata,
     })
@@ -172,9 +215,10 @@ fn whole_kilobits(bit_rate: u64) -> u32 {
 pub fn analyze_audio_quality(path: String) -> Result<AudioQualityView, String> {
     let file = PathBuf::from(&path);
     let probe = probe(&file)?;
-    let metadata = metadata_of(&probe, &file);
+    let metadata = audio_metadata(&probe);
     let Some(audio) = probe.audio.as_ref() else {
         return Ok(AudioQualityView {
+            media_type: "audio".to_owned(),
             status: "error".to_owned(),
             recommended_bitrate: 192,
             source_bitrate_kbps: None,
@@ -189,6 +233,7 @@ pub fn analyze_audio_quality(path: String) -> Result<AudioQualityView, String> {
     };
     let Some(bit_rate) = audio.bit_rate else {
         return Ok(AudioQualityView {
+            media_type: "audio".to_owned(),
             status: "success".to_owned(),
             recommended_bitrate: 192,
             source_bitrate_kbps: None,
@@ -204,6 +249,7 @@ pub fn analyze_audio_quality(path: String) -> Result<AudioQualityView, String> {
     let source_kbps = whole_kilobits(bit_rate);
     let recommended = recommended_mp3_bitrate(source_kbps);
     Ok(AudioQualityView {
+        media_type: "audio".to_owned(),
         status: "success".to_owned(),
         recommended_bitrate: recommended,
         source_bitrate_kbps: Some(source_kbps),
