@@ -56,12 +56,14 @@ jobs:
 
       # The installer ships FFmpeg beside the app; the resolver in
       # src-tauri/src/ffmpeg.rs finds it through the resource directory.
+      # BtbN's LGPL build has no --enable-gpl components (no x264/x265) and
+      # still carries libsvtav1, which the encoder commands require.
       - name: Fetch FFmpeg for bundling
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           $zip = Join-Path $env:RUNNER_TEMP 'ffmpeg.zip'
-          $url = 'https://github.com/GyanD/codexffmpeg/releases/download/7.1/ffmpeg-7.1-essentials_build.zip'
+          $url = 'https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-lgpl.zip'
           Invoke-WebRequest -Uri $url -OutFile $zip
           Expand-Archive -Path $zip -DestinationPath $env:RUNNER_TEMP -Force
           New-Item -ItemType Directory -Force -Path src-tauri/binaries | Out-Null

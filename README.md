@@ -75,7 +75,7 @@ npm run tauri dev
 npm run tauri build
 ```
 
-FFmpegは現状システムの`ffmpeg`/`ffprobe`を使います（同梱は #288で対応予定）。
+配布物にはFFmpeg（BtbNのLGPLビルド）を同梱します。開発中は`AME_FFMPEG_DIR`でバイナリの場所を指定でき、未指定なら`PATH`の`ffmpeg`/`ffprobe`を使います。
 
 生成されるインストーラーは未署名です。初回起動時にSmartScreenの警告が出る場合は「詳細情報」から実行してください（コード署名は今後の課題）。
 
