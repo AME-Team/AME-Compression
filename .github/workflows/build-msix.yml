@@ -194,7 +194,9 @@ jobs:
             '```'
           ) | Add-Content -Path $env:GITHUB_STEP_SUMMARY
 
+      # 後続の検証が落ちても、生成済みのパッケージは必ず残す。
       - name: Upload the MSIX
+        if: always()
         uses: actions/upload-artifact@v7
         with:
           name: ame-compression-msix-x64
