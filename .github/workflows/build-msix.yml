@@ -111,22 +111,14 @@ jobs:
             -CertStoreLocation Cert:\CurrentUser\My `
             -TextExtension @('2.5.29.37={text}1.3.6.1.5.5.7.3.3')
           Export-Certificate -Cert $cert -FilePath dist/msix/AME-Compression-dev.cer | Out-Null
-          Import-Certificate -FilePath dist/msix/AME-Compression-dev.cer -CertStoreLocation Cert:\CurrentUser\TrustedPeople | Out-Null
+          # 実機の手順（release-checklist.md）と同じく LocalMachine へ入れる。
+          # ランナーは管理者なので可能で、AppXSvc の検証条件とも一致する。
+          Import-Certificate -FilePath dist/msix/AME-Compression-dev.cer -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
           "thumbprint=$($cert.Thumbprint)" >> $env:GITHUB_OUTPUT
           "subject=$($cert.Subject)" >> $env:GITHUB_OUTPUT
 
-      # 証明書を信頼ストアへ入れた状態で署名するため、ここで署名が Valid に
-      # なることまで確認できます。
       - name: Sign the verification copy
-        shell: pwsh
-        run: |
-          pwsh scripts/build_msix.ps1 -SkipBuild -Version ${{ steps.version.outputs.value }} -CertThumbprint ${{ steps.devcert.outputs.thumbprint }}
-          $signed = Get-ChildItem -Path 'dist/msix/*_signed.msix' | Select-Object -First 1
-          $signature = Get-AuthenticodeSignature -FilePath $signed
-          if ($signature.Status -ne 'Valid') {
-            throw "署名が Valid ではありません: $($signature.Status)"
-          }
-          Write-Host "署名: $($signature.SignerCertificate.Subject) / $($signature.Status)"
+        run: pwsh scripts/build_msix.ps1 -SkipBuild -Version ${{ steps.version.outputs.value }} -CertThumbprint ${{ steps.devcert.outputs.thumbprint }}
 
       # スクリプトの検査とは独立に、生成物を展開して中身を数える。
       # ここが落ちるなら、パッケージは Store に出せる状態ではない。
@@ -211,3 +203,16 @@ jobs:
             dist/msix/*.cer
             dist/msix/inventory.txt
           if-no-files-found: error
+
+      # `Get-AuthenticodeSignature` は MSIX に対して UnknownError を返すことが
+      # あり（自己署名で未信頼のとき）、判定に使えない。signtool の検証で締める。
+      - name: Verify the signature
+        shell: pwsh
+        run: |
+          $signtool = Get-ChildItem -Path "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" |
+            Sort-Object { [version]($_.Directory.Parent.Name) } -Descending |
+            Select-Object -First 1
+          if (-not $signtool) { throw 'signtool.exe が見つかりません。' }
+          $signed = Get-ChildItem -Path 'dist/msix/*_signed.msix' | Select-Object -First 1
+          & $signtool.FullName verify /pa /all $signed.FullName
+          if ($LASTEXITCODE -ne 0) { throw "署名の検証に失敗しました (exit $LASTEXITCODE)" }
