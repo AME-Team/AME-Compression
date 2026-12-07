@@ -30,3 +30,7 @@ ame-jobs = { path = "../crates/jobs", version = "0.1.0" }
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+# `tauri::test` gives the command wrappers a `MockRuntime` to run against.
+tauri = { version = "2", features = ["test"] }
