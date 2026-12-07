@@ -86,7 +86,13 @@ jobs:
         run: |
           if ($env:GITHUB_REF -like 'refs/tags/v*') {
             $source = $env:GITHUB_REF_NAME -replace '^v', ''
-            Write-Host "タグから: $source"
+            # アプリ本体の版は `tauri build` が焼いた tauri.conf.json の値になる。
+            # タグと食い違うと「表示は 1.0.5、MSIX は 1.0.6」になるため、ここで止める。
+            $declared = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
+            if ($declared -ne $source) {
+              throw "タグ v$source と tauri.conf.json の version $declared が一致しません。version を上げてからタグを打ってください。"
+            }
+            Write-Host "タグから: $source（tauri.conf.json と一致）"
           }
           else {
             $source = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
