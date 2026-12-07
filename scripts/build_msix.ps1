@@ -57,7 +57,8 @@ $RepoRoot = Split-Path -Parent $PSScriptRoot
 $RequiredLicenses = @(
     'LICENSE_FFMPEG.txt',
     'THIRD_PARTY_LICENSES.md',
-    'COPYING.LGPL-2.1.txt'
+    'COPYING.LGPL-2.1.txt',
+    'LICENSE_FONTS_OFL.txt'
 )
 $RequiredAssets = @{
     'StoreLogo.png'         = @(50, 50)
@@ -318,38 +319,48 @@ if ($SigningRequested) {
     Write-Step "署名: $SignTool"
 
     $Thumbprint = $CertThumbprint
-    if ($CertPath) {
-        # PFX はユーザーの証明書ストアへ取り込み、signtool には拇印だけを渡す。
-        # パスワードを signtool のコマンドライン引数（他のプロセスから見える）へ
-        # 載せないための措置。
-        $ResolvedCertPath = Resolve-RepoPath $CertPath
-        Assert-FileExists -Path $ResolvedCertPath -Description '署名用の PFX'
-        if (-not $CertPassword) {
-            $CertPassword = $env:MSIX_CERT_PASSWORD
+    $ImportedCertificate = $null
+    try {
+        if ($CertPath) {
+            # PFX はユーザーの証明書ストアへ取り込み、signtool には拇印だけを渡す。
+            # パスワードを signtool のコマンドライン引数（他のプロセスから見える）へ
+            # 載せないための措置。
+            $ResolvedCertPath = Resolve-RepoPath $CertPath
+            Assert-FileExists -Path $ResolvedCertPath -Description '署名用の PFX'
+            if (-not $CertPassword) {
+                $CertPassword = $env:MSIX_CERT_PASSWORD
+            }
+            if (-not $CertPassword) {
+                throw 'PFX で署名するには -CertPassword か環境変数 MSIX_CERT_PASSWORD が必要です。'
+            }
+            $SecurePassword = ConvertTo-SecureString -String $CertPassword -AsPlainText -Force
+            $ImportedCertificate = Import-PfxCertificate -FilePath $ResolvedCertPath -CertStoreLocation Cert:\CurrentUser\My -Password $SecurePassword
+            $Thumbprint = $ImportedCertificate.Thumbprint
+            Write-Step "PFX を証明書ストアへ取り込みました: $Thumbprint"
         }
-        if (-not $CertPassword) {
-            throw 'PFX で署名するには -CertPassword か環境変数 MSIX_CERT_PASSWORD が必要です。'
+
+        & $SignTool sign /fd SHA256 /sha1 $Thumbprint $SignedFile
+        if ($LASTEXITCODE -ne 0) {
+            throw "署名に失敗しました (exit $LASTEXITCODE)"
         }
-        $SecurePassword = ConvertTo-SecureString -String $CertPassword -AsPlainText -Force
-        $Imported = Import-PfxCertificate -FilePath $ResolvedCertPath -CertStoreLocation Cert:\CurrentUser\My -Password $SecurePassword
-        $Thumbprint = $Imported.Thumbprint
-        Write-Step "PFX を証明書ストアへ取り込みました: $Thumbprint"
-    }
 
-    & $SignTool sign /fd SHA256 /sha1 $Thumbprint $SignedFile
-    if ($LASTEXITCODE -ne 0) {
-        throw "署名に失敗しました (exit $LASTEXITCODE)"
+        $Signature = Get-AuthenticodeSignature -FilePath $SignedFile
+        if ($Signature.Status -eq 'Valid') {
+            Write-Step "署名の状態: Valid / $($Signature.SignerCertificate.Subject)"
+        }
+        elseif ($Signature.Status -eq 'NotSigned' -or $Signature.Status -eq 'HashMismatch') {
+            throw "署名が付いていません（状態: $($Signature.Status)）。"
+        }
+        else {
+            Write-Warning "署名は付いていますが、証明書が信頼されていません（状態: $($Signature.Status)）。.cer を信頼ストアへ入れると Valid になります。"
+        }
     }
-
-    $Signature = Get-AuthenticodeSignature -FilePath $SignedFile
-    if ($Signature.Status -eq 'Valid') {
-        Write-Step "署名の状態: Valid / $($Signature.SignerCertificate.Subject)"
-    }
-    elseif ($Signature.Status -eq 'NotSigned' -or $Signature.Status -eq 'HashMismatch') {
-        throw "署名が付いていません（状態: $($Signature.Status)）。"
-    }
-    else {
-        Write-Warning "署名は付いていますが、証明書が信頼されていません（状態: $($Signature.Status)）。.cer を信頼ストアへ入れると Valid になります。"
+    finally {
+        # 取り込んだ PFX は秘密鍵ごと残さない。
+        if ($ImportedCertificate) {
+            Remove-Item -Path "Cert:\CurrentUser\My\$($ImportedCertificate.Thumbprint)" -Force
+            Write-Step '取り込んだ PFX を証明書ストアから削除しました'
+        }
     }
     Write-Step "署名済み: $SignedFile"
 }

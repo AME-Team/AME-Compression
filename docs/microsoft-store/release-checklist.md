@@ -17,17 +17,19 @@ Get-Content out/inventory.txt
 - `ame-compression.exe`
 - `ffmpeg.exe`と`ffprobe.exe`
 - DLLが5個以上
-- `LICENSE_FFMPEG.txt`、`COPYING.LGPL-2.1.txt`、`THIRD_PARTY_LICENSES.md`
+- `LICENSE_FFMPEG.txt`、`COPYING.LGPL-2.1.txt`、`THIRD_PARTY_LICENSES.md`、`LICENSE_FONTS_OFL.txt`
 - `AppxManifest.xml`と`Assets/`の各ロゴ
 
 ## 2. 実機へ入れる
 
-検証機では、CIが生成した自己署名証明書を信頼済みにします。初回だけ必要です。
+検証機では、CIが生成した自己署名証明書を信頼済みにします。MSIXの展開はAppXSvc（SYSTEM）が検証するため、`CurrentUser`ではなく`LocalMachine`へ入れる必要があり、管理者のPowerShellが要ります。初回だけ必要です。
 
 `<version>`はMSIXの4成分バージョン（例：`1.0.6.0`）です。`src-tauri/tauri.conf.json`の`version`へ`.0`を付けた値になります。
 
+管理者のPowerShellで実行します。`CurrentUser`では`0x800B0109`で失敗することを実機で確認済みです。
+
 ```powershell
-Import-Certificate -FilePath out/AME-Compression-dev.cer -CertStoreLocation Cert:\CurrentUser\TrustedPeople
+Import-Certificate -FilePath out/AME-Compression-dev.cer -CertStoreLocation Cert:\LocalMachine\TrustedPeople
 Add-AppxPackage -Path out/AME-Compression_<version>_x64_signed.msix
 Get-AppxPackage AME-Software.AME-Compression | Format-List Name, PackageFullName, InstallLocation
 ```
@@ -69,7 +71,7 @@ $appcert = "${env:ProgramFiles(x86)}\Windows Kits\10\App Certification Kit\appce
 
 ## 5. バージョンを上げるとき
 
-MSIXのバージョンは4成分で、4成分目は0のままにします。`src-tauri/tauri.conf.json`と`src-tauri/Cargo.toml`の`1.0.6`を上げ、`build_msix.ps1`が`1.0.7.0`へ変換することを確認してから提出します。同じバージョンは再アップロードできないため、修正のたびに3成分目を上げます。
+MSIXのバージョンは4成分で、4成分目は0のままにします。`v*`タグからのビルドではタグ名（`v1.2.3`）が版の源になり、手動実行とPRでは`src-tauri/tauri.conf.json`の`version`を使います。どちらの経路でも`build_msix.ps1`が`1.2.3.0`の形へ変換します。同じバージョンは再アップロードできないため、修正のたびに3成分目を上げます。
 
 ## 6. 提出後の確認
 

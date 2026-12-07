@@ -32,8 +32,9 @@
     <Logo>Assets\StoreLogo.png</Logo>
   </Properties>
 
+  <!-- パッケージ内に言語別リソース（.pri）は持たない。UIの言語切り替えは
+       アプリ内部の i18n で行うため、ここは基準言語だけを宣言する。 -->
   <Resources>
-    <Resource Language="ja-JP" />
     <Resource Language="en-US" />
   </Resources>
 

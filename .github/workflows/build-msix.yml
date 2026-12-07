@@ -78,8 +78,24 @@ jobs:
       - name: Build the app
         run: npm run tauri build -- --config src-tauri/tauri.bundle.json
 
+      # タグからのビルドでは `v1.2.3` のタグ名を版の源にする。手動実行と PR では
+      # tauri.conf.json の version を使う。
+      - name: Resolve the MSIX version
+        id: version
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_REF -like 'refs/tags/v*') {
+            $source = $env:GITHUB_REF_NAME -replace '^v', ''
+            Write-Host "タグから: $source"
+          }
+          else {
+            $source = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
+            Write-Host "tauri.conf.json から: $source"
+          }
+          "value=$source" >> $env:GITHUB_OUTPUT
+
       - name: Build the MSIX (unsigned, Store submission)
-        run: pwsh scripts/build_msix.ps1 -SkipBuild
+        run: pwsh scripts/build_msix.ps1 -SkipBuild -Version ${{ steps.version.outputs.value }}
 
       - name: Create a self-signed certificate for local verification
         id: devcert
@@ -104,7 +120,7 @@ jobs:
       - name: Sign the verification copy
         shell: pwsh
         run: |
-          pwsh scripts/build_msix.ps1 -SkipBuild -CertThumbprint ${{ steps.devcert.outputs.thumbprint }}
+          pwsh scripts/build_msix.ps1 -SkipBuild -Version ${{ steps.version.outputs.value }} -CertThumbprint ${{ steps.devcert.outputs.thumbprint }}
           $signed = Get-ChildItem -Path 'dist/msix/*_signed.msix' | Select-Object -First 1
           $signature = Get-AuthenticodeSignature -FilePath $signed
           if ($signature.Status -ne 'Valid') {
@@ -133,9 +149,13 @@ jobs:
 
           $files = @(Get-ChildItem -Path $out -Recurse -File)
           $dlls = @($files | Where-Object { $_.Extension -eq '.dll' })
-          $licenses = @('LICENSE_FFMPEG.txt', 'THIRD_PARTY_LICENSES.md', 'COPYING.LGPL-2.1.txt')
+          $licenses = @('LICENSE_FFMPEG.txt', 'THIRD_PARTY_LICENSES.md', 'COPYING.LGPL-2.1.txt', 'LICENSE_FONTS_OFL.txt')
 
-          foreach ($required in @('ame-compression.exe', 'ffmpeg.exe', 'ffprobe.exe', 'AppxManifest.xml') + $licenses) {
+          # 実行ファイル名はマニフェストから読む（二重管理を避ける）。
+          $manifest = [xml](Get-Content (Join-Path $out 'AppxManifest.xml') -Raw)
+          $executable = [string]$manifest.Package.Applications.Application.Executable
+
+          foreach ($required in @($executable, 'ffmpeg.exe', 'ffprobe.exe', 'AppxManifest.xml') + $licenses) {
             if (-not ($files | Where-Object { $_.Name -eq $required })) {
               throw "パッケージに $required が入っていません。"
             }
@@ -150,7 +170,6 @@ jobs:
             }
           }
 
-          $manifest = [xml](Get-Content (Join-Path $out 'AppxManifest.xml') -Raw)
           $identity = $manifest.Package.Identity
           if ($identity.Name -ne 'AME-Software.AME-Compression') { throw "Identity@Name が違います: $($identity.Name)" }
           if ($identity.Publisher -ne 'CN=1A15412A-D910-435C-A89F-88A3E5774098') {

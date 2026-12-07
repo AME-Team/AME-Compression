@@ -34,6 +34,9 @@ BUNDLED SOFTWARE
   (LICENSE_FFMPEG.txt, COPYING.LGPL-2.1.txt, THIRD_PARTY_LICENSES.md).
 - Users can point the app at their own FFmpeg build with the AME_FFMPEG_DIR
   environment variable, which is how the LGPL relinking requirement is met.
+- Noto Sans JP, Noto Sans and Noto Sans Mono (SIL OFL 1.1) are bundled as
+  WOFF2 for the interface, so no font is fetched at runtime. The licence text
+  ships as LICENSE_FONTS_OFL.txt.
 
 WHERE THE APP WRITES
 - Settings: the package's roaming AppData folder (MSIX redirection).
