@@ -8,5 +8,7 @@ exclude_re = [
     # when `ffprobe` succeeds on a real file, and the windows-latest runner ships
     # no FFmpeg. The real-machine matrix covers this path instead (analyze_volume
     # on tone.m4a: -34.6 / -31.1 dB, recommended gain 18.6 dB).
-    "replace measure_gain with None",
+    # The mutant name carries the return type, so the arrow has to be in the
+    # pattern: `replace measure_gain -> Option<f32> with None`.
+    "replace measure_gain -> Option<f32> with None",
 ]
