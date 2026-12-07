@@ -941,6 +941,28 @@ mod encoder_tests {
     }
 
     #[test]
+    fn the_history_keeps_only_the_newest_entries() {
+        let path = temp_path("pruned.mkv");
+        std::fs::write(&path, vec![0_u8; 16]).expect("the fixture is written");
+        let encoder = encoder();
+        for id in 0..40 {
+            let _previous = encoder.kinds.lock().insert(id, "video".to_owned());
+        }
+
+        for id in 0..40 {
+            encoder.record_result(id, &path, None);
+        }
+
+        let results = encoder.results.lock();
+        let kinds = encoder.kinds.lock();
+        assert_eq!(results.len(), 32);
+        assert_eq!(kinds.len(), 32);
+        assert_eq!(results.keys().min().copied(), Some(8));
+        assert_eq!(kinds.keys().min().copied(), Some(8));
+        let _removed = std::fs::remove_file(&path);
+    }
+
+    #[test]
     fn a_missing_output_records_nothing() {
         let encoder = encoder();
         let missing = Path::new("no-such-output.mkv");
