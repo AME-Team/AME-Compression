@@ -1,68 +1,46 @@
-# AmeCompression 移行＆リリースガイド (Issue #50)
+# AmeCompression 移行ガイド（アーカイブ）
 
-このドキュメントでは、CustomTkinterベースのGUIから新しいElectron + React + Flaskアーキテクチャへの移行について、運用上の要件や開発セットアップ手順を含めて説明します。
+> **この文書は移行途中（Python sidecar を残していた時期）の記録です。現在の構成とは異なります。**
+> 現在はTauri 2 + Rustで、Pythonランタイムは同梱していません。配布対象はWindows x64のみです。
+> 現在の手順は [README](../README.md) / [AGENTS.md](../AGENTS.md) / [CONTRIBUTING.md](../CONTRIBUTING.md) を参照してください。
+> 移行の実測記録は [作業量レポート](rust-migration-report.md) にあります。
 
-## 🏗️ 新しいアーキテクチャの概要
+## 当時の構成
 
-本アプリケーションは、純粋なPython GUI（CustomTkinter）から、Web技術を用いたモダンなデスクトップアプリケーションへと移行しました。
+- **シェル**: Electron（後にTauri 2へ置き換え）
+- **フロントエンド**: React (TypeScript) + Vite
+- **バックエンド**: Flask API (Python)、`localhost:5000` で待ち受け
+- **連携**: REST API。シェルがPythonをサイドカーとして起動していた
 
-- **フロントエンド**: Electron + React (TypeScript) + Vite
-- **バックエンド**: Flask API (Python)
-- **通信方式**: REST API (localhost:5000)
+Python GUI（CustomTkinter）からWeb技術へ移行したことで、UIの応答性と関心の分離が改善された。その後、配布サイズ・起動時間・ランタイムの二重化を理由に、Tauri 2 + Rustへ置き換えた（#289）。
 
-この移行により、UIの応答性が向上し、クロスプラットフォームにおける一貫性が向上しました。また、メディア処理ロジックとユーザーインターフェースの間で、関心の分離がより堅牢に行われています。
-
-## 🛠️ 開発者向けセットアップ手順
-
-新しいアーキテクチャの開発環境をセットアップするには、以下の手順に従ってください。
-
-### 1. Python環境 (バックエンド)
-
-Pythonの依存関係の管理には `uv` を使用することを推奨します。
+## 当時のセットアップ手順（参考）
 
 ```bash
-# 依存関係のインストール
+# バックエンド（Python sidecar）
 uv sync --extra dev
-
-# APIサーバーを手動で起動（オプション、Electronが自動で起動します）
 uv run python -m backend --api --port 5000 --config dev
-```
 
-### 2. Node.js環境 (フロントエンド)
-
-Node.js（v18以降）がインストールされていることを確認してください。
-
-```bash
-# 依存関係のインストール（ルートとフロントエンドの両方）
-npm install
-npm install --prefix frontend
-
-# 開発モードの起動（リポジトリのルートで実行する）
-# Tauri が Vite dev サーバーを起動し、Python sidecar も同時に立ち上がる
+# フロントエンド
+npm ci
+npm ci --prefix frontend
 npm run tauri dev
 ```
 
-## ⚙️ FFmpeg の配置と設定
+FFmpegは`PATH`またはプロジェクトルートの`bin/`から検出していた（`bin/`は現在存在しない）。
 
-アプリケーションの動作には `ffmpeg` および `ffprobe` が必要です。これらを提供する方法は2つあります。
+## 当時の制約
 
-1. **システム環境変数 PATH**: コマンドラインからアクセスできるように、システム全体にFFmpegをインストールします。
-2. **ローカルの `bin/` ディレクトリ**: **プロジェクトリポジトリのルート**にある `bin` という名前のディレクトリに、`ffmpeg` と `ffprobe`（Windowsの場合は `ffmpeg.exe` と `ffprobe.exe`）の実行ファイルを配置します。
+- ポート`5000`の競合に注意が必要だった（macOSのAirPlayレシーバーなどが使用する）
+- CORSでTauriのWebViewとVite開発サーバーからのリクエストだけを許可していた
+- リリースは`pyproject.toml`と`frontend/package.json`の両方のバージョン更新が必要だった
 
-バックエンドは、システムのPATHをフォールバックとして使用する前に、`bin/` フォルダ内のローカル実行ファイルを自動的に検出します。
+## 現在との違い
 
-## ⚠️ 互換性と制約事項
-
-- **CLI モード**: CLIバージョン（`uv run python -m backend <input>`）は、引き続き完全な互換性を維持し動作します。
-- **ポートの競合**: Flaskバックエンドはデフォルトでポート `5000` を使用します。このポートが他のサービス（macOSのAirPlayレシーバーなど）によって使用されていないことを確認してください。
-- **CORS**: APIは、Tauri WebView（`http://tauri.localhost` / `https://tauri.localhost`）およびVite開発サーバー（`http://localhost:5173`）からのリクエストのみを許可するように設定されています。
-
-## 🚀 リリース手順
-
-1. **バージョン更新**: `pyproject.toml` と `frontend/package.json` のバージョンをインクリメントします。
-2. **アプリのビルド**: リポジトリのルートで `npm run tauri build` を実行します（Tauriがフロントエンドのビルドとパッケージングをまとめて行います）。
-3. **実行ファイルのビルド**: `uv run scripts/build.py` を実行して、スタンドアロンの実行ファイルを作成します。
-4. **動作検証**:
-   - すべてのPythonテストを実行： `uv run pytest tests`。
-   - 設定画面でFFmpegの検出ステータスを確認します。
-   - 動画と音声の両方で、圧縮処理のテストフローを実行します。
+| 項目         | 当時                       | 現在（Tauri 2 + Rust）    |
+| ------------ | -------------------------- | ------------------------- |
+| シェル       | Electron → Tauri 2（移行中） | Tauri 2（WebView2を共有） |
+| バックエンド | Python / Flask             | Rust（`crates/*`）        |
+| 常駐プロセス | Electron 5 + Python 4      | native 1 + WebView2 6     |
+| FFmpeg       | 同梱（フルビルド）         | 同梱（最小ビルド）        |
+| 配布対象     | Windows / macOS / Linux    | Windows x64               |
