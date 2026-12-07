@@ -17,35 +17,30 @@ Tauri 2、Rust、Reactを活用した、モダンで直感的なインターフ�
 
 ### 1. 前提条件 (FFmpeg)
 
-AmeCompressionは2種類のビルド形態で配布されています。
+AmeCompressionは次の1種類のみを配布しています。
 
-| ビルド種別       | 説明                                           | 対応プラットフォーム    |
-| ---------------- | ---------------------------------------------- | ----------------------- |
-| **バンドル版**   | FFmpeg バイナリ同梱 — 個別のインストール不要。 | Windows                 |
-| **非バンドル版** | システムに FFmpeg のインストールが必要。       | Windows / macOS / Linux |
+| ビルド種別     | 説明                                                      | 対応プラットフォーム |
+| -------------- | --------------------------------------------------------- | -------------------- |
+| **バンドル版** | 自前の最小ビルド FFmpeg（LGPL v2.1+）を同梱。追加導入不要 | Windows x64          |
 
-**非バンドル版**を使用する場合は、システムにFFmpegをインストールしてください。
-
-- **Windows**: `choco install ffmpeg` または [FFmpeg.org](https://ffmpeg.org/download.html) からダウンロード
-- **macOS**: `brew install ffmpeg`
-- **Linux**: `sudo apt install ffmpeg libnss3 libatk1.0-0 libatk-bridge2.0-0 libcups2 libdrm2 libgtk-3-0 libgbm1 libasound2`
-
-または、プロジェクトルートの `bin/` フォルダ内に `ffmpeg` と `ffprobe` の実行ファイルを配置することでも動作します（実行時に自動検出されます）。
+FFmpegを別途インストールする必要はありません。macOS / Linux向けのビルドと、システムのFFmpegを使う非バンドル版は提供していません（`src-tauri` のバンドル設定と同梱FFmpegのビルドはいずれもWindows前提です）。
 
 ### 2. ソースから実行
 
-アプリケーションのルートディレクトリで以下のコマンドを実行します。
-
-**macOS / Linux の場合:**
+アプリケーションのルートディレクトリで以下のコマンドを実行します（Windows x64前提）。
 
 ```bash
 make dev
 ```
 
+`make dev` は `npm ci` の後に `npm run tauri dev` を実行します。`src-tauri` はWindows専用の依存を含むため、Linuxではコンパイルできません（詳細は [CONTRIBUTING.md](CONTRIBUTING.md)）。
+
 ## 📄 ドキュメント
 
-- [移行ガイド](documents/migration_guide.md) - アーキテクチャとセットアップの詳細。
-- [開発計画](documents/development_plan.md) - プロジェクトのロードマップと目標。
+- [移行の作業量レポート](documents/rust-migration-report.md) - Electron + FlaskからTauri 2 + Rustへの移行の実測記録（スナップショット）。
+- [開発ガイド](AGENTS.md) - アーキテクチャ、品質ゲート、コマンド一覧。
+- [コントリビューション](CONTRIBUTING.md) - ビルド環境の制約とレビューの受け方。
+- [移行ガイド（アーカイブ）](documents/migration_guide.md) - Electron + Flask時代の記録。現在の構成とは異なります。
 
 ## 🖥️ GUI の使い方
 
@@ -75,7 +70,7 @@ npm run tauri dev
 npm run tauri build
 ```
 
-配布物にはFFmpeg（BtbNのLGPLビルド）を同梱します。開発中は`AME_FFMPEG_DIR`でバイナリの場所を指定でき、未指定なら`PATH`の`ffmpeg`/`ffprobe`を使います。
+配布物にはFFmpeg（`scripts/ffmpeg-minimal.sh` でビルドする最小構成、LGPL v2.1+）を同梱します。開発中は`AME_FFMPEG_DIR`でバイナリの場所を指定でき、未指定なら`PATH`の`ffmpeg`/`ffprobe`を使います。
 
 生成されるインストーラーは未署名です。初回起動時にSmartScreenの警告が出る場合は「詳細情報」から実行してください（コード署名は今後の課題）。
 
