@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Microsoft Store に提出する MSIX のパッケージマニフェスト。
+
+  `Version` は `scripts/build_msix.ps1` が `src-tauri/tauri.conf.json` の値を
+  `X.Y.Z.0` の 4 成分へ変換して差し替えます（`@VERSION@` トークン）。
+  それ以外の Identity の 3 値は Partner Center で予約した値です。
+
+  - 実行ファイル名は `tauri build` の出力（`ame-compression.exe`）と一致させる
+    必要があります。ビルドスクリプトが不一致を検出して停止します。
+  - full-trust のデスクトップアプリは `runFullTrust` だけを宣言します。
+    このアプリは通信しないため `internetClient` は付けません。
+-->
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:uap10="http://schemas.microsoft.com/appx/manifest/uap/windows10/10"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  IgnorableNamespaces="uap uap10 rescap"
+>
+  <Identity
+    Name="AME-Software.AME-Compression"
+    Publisher="CN=1A15412A-D910-435C-A89F-88A3E5774098"
+    Version="@VERSION@"
+    ProcessorArchitecture="x64"
+  />
+
+  <Properties>
+    <DisplayName>AME Compression</DisplayName>
+    <PublisherDisplayName>AME-Software</PublisherDisplayName>
+    <Description>Offline video (SVT-AV1) and audio (MP3) compressor built on FFmpeg.</Description>
+    <Logo>Assets\StoreLogo.png</Logo>
+  </Properties>
+
+  <Resources>
+    <Resource Language="ja-JP" />
+    <Resource Language="en-US" />
+  </Resources>
+
+  <!-- uap10 の RuntimeBehavior は Windows 10 2004 (19041) 以降が前提です。 -->
+  <Dependencies>
+    <TargetDeviceFamily
+      Name="Windows.Desktop"
+      MinVersion="10.0.19041.0"
+      MaxVersionTested="10.0.26100.0"
+    />
+  </Dependencies>
+
+  <Capabilities>
+    <rescap:Capability Name="runFullTrust" />
+  </Capabilities>
+
+  <Applications>
+    <Application
+      Id="AMEC"
+      Executable="ame-compression.exe"
+      uap10:TrustLevel="mediumIL"
+      uap10:RuntimeBehavior="win32App"
+    >
+      <uap:VisualElements
+        DisplayName="AME Compression"
+        Description="Offline video and audio compressor"
+        BackgroundColor="transparent"
+        Square150x150Logo="Assets\Square150x150Logo.png"
+        Square44x44Logo="Assets\Square44x44Logo.png"
+      >
+        <uap:DefaultTile
+          Wide310x150Logo="Assets\Wide310x150Logo.png"
+          Square71x71Logo="Assets\Square71x71Logo.png"
+          Square310x310Logo="Assets\Square310x310Logo.png"
+          ShortName="AME Compression"
+        >
+          <uap:ShowNameOnTiles>
+            <uap:ShowOn Tile="square150x150Logo" />
+            <uap:ShowOn Tile="wide310x150Logo" />
+          </uap:ShowNameOnTiles>
+        </uap:DefaultTile>
+      </uap:VisualElements>
+    </Application>
+  </Applications>
+</Package>

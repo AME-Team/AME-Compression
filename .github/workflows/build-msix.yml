@@ -1,0 +1,194 @@
+# =============================================================================
+# MSIX — Microsoft Store 提出用パッケージ
+# =============================================================================
+# `tauri build` の成果物（exe + 同梱 FFmpeg + ライセンス）を 1 つのレイアウトに
+# 集め、Windows SDK の MakeAppx で `.msix` に固めます。Store 提出用の未署名
+# パッケージと、実機検証用に自己署名したコピーの両方を artifact に残します。
+#
+# Triggers:
+#   - `v*` タグ（リリース）
+#   - 手動実行
+#   - このパッケージ周辺を触る pull request（ゲートを PR 時点で回す）
+# =============================================================================
+
+name: MSIX
+
+on:
+  push:
+    tags: ['v*']
+  pull_request:
+    paths:
+      - 'packaging/msix/**'
+      - 'scripts/build_msix.ps1'
+      - 'scripts/generate_msix_assets.py'
+      - 'src-tauri/tauri.conf.json'
+      - 'src-tauri/tauri.bundle.json'
+      - '.github/workflows/build-msix.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: msix-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  ffmpeg:
+    name: Build the minimal FFmpeg
+    uses: ./.github/workflows/ffmpeg-minimal.yml
+
+  msix:
+    name: Package the MSIX (x64)
+    needs: ffmpeg
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Install the pinned toolchain
+        run: rustup show
+
+      - name: Cache cargo registry and build output
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: '. -> target'
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            frontend/package-lock.json
+
+      - name: Install dependencies
+        run: |
+          npm ci
+          npm ci --prefix frontend
+
+      - name: Download the minimal FFmpeg
+        uses: actions/download-artifact@v8
+        with:
+          name: ffmpeg-minimal-win64
+          path: src-tauri/binaries
+
+      - name: Build the app
+        run: npm run tauri build -- --config src-tauri/tauri.bundle.json
+
+      - name: Build the MSIX (unsigned, Store submission)
+        run: pwsh scripts/build_msix.ps1 -SkipBuild
+
+      - name: Create a self-signed certificate for local verification
+        id: devcert
+        shell: pwsh
+        run: |
+          $manifest = 'packaging/msix/AppxManifest.xml'
+          $subject = (Select-Xml -Path $manifest -XPath '//*[local-name()="Identity"]').Node.Publisher
+          $cert = New-SelfSignedCertificate `
+            -Type CodeSigningCert `
+            -Subject $subject `
+            -KeyUsage DigitalSignature `
+            -FriendlyName 'AME Compression MSIX (dev)' `
+            -CertStoreLocation Cert:\CurrentUser\My `
+            -TextExtension @('2.5.29.37={text}1.3.6.1.5.5.7.3.3')
+          Export-Certificate -Cert $cert -FilePath dist/msix/AME-Compression-dev.cer | Out-Null
+          Import-Certificate -FilePath dist/msix/AME-Compression-dev.cer -CertStoreLocation Cert:\CurrentUser\TrustedPeople | Out-Null
+          "thumbprint=$($cert.Thumbprint)" >> $env:GITHUB_OUTPUT
+          "subject=$($cert.Subject)" >> $env:GITHUB_OUTPUT
+
+      # 証明書を信頼ストアへ入れた状態で署名するため、ここで署名が Valid に
+      # なることまで確認できます。
+      - name: Sign the verification copy
+        shell: pwsh
+        run: |
+          pwsh scripts/build_msix.ps1 -SkipBuild -CertThumbprint ${{ steps.devcert.outputs.thumbprint }}
+          $signed = Get-ChildItem -Path 'dist/msix/*_signed.msix' | Select-Object -First 1
+          $signature = Get-AuthenticodeSignature -FilePath $signed
+          if ($signature.Status -ne 'Valid') {
+            throw "署名が Valid ではありません: $($signature.Status)"
+          }
+          Write-Host "署名: $($signature.SignerCertificate.Subject) / $($signature.Status)"
+
+      # スクリプトの検査とは独立に、生成物を展開して中身を数える。
+      # ここが落ちるなら、パッケージは Store に出せる状態ではない。
+      - name: Verify the package payload
+        shell: pwsh
+        run: |
+          $makeappx = Get-ChildItem -Path "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\makeappx.exe" |
+            Sort-Object { [version]($_.Directory.Parent.Name) } -Descending |
+            Select-Object -First 1
+          if (-not $makeappx) { throw 'MakeAppx.exe が見つかりません。' }
+
+          $msix = Get-ChildItem -Path 'dist/msix/*.msix' | Where-Object { $_.Name -notlike '*_signed*' } | Select-Object -First 1
+          if (-not $msix) { throw '未署名の .msix がありません。' }
+
+          $out = 'dist/msix/verify'
+          if (Test-Path $out) { Remove-Item -Recurse -Force $out }
+          & $makeappx.FullName unpack /o /p $msix.FullName /d $out
+          if ($LASTEXITCODE -ne 0) { throw 'MakeAppx unpack が失敗しました。' }
+          $out = (Resolve-Path $out).Path
+
+          $files = @(Get-ChildItem -Path $out -Recurse -File)
+          $dlls = @($files | Where-Object { $_.Extension -eq '.dll' })
+          $licenses = @('LICENSE_FFMPEG.txt', 'THIRD_PARTY_LICENSES.md', 'COPYING.LGPL-2.1.txt')
+
+          foreach ($required in @('ame-compression.exe', 'ffmpeg.exe', 'ffprobe.exe', 'AppxManifest.xml') + $licenses) {
+            if (-not ($files | Where-Object { $_.Name -eq $required })) {
+              throw "パッケージに $required が入っていません。"
+            }
+          }
+          if ($dlls.Count -lt 5) { throw "DLL が $($dlls.Count) 個しかありません（最低 5 個）。" }
+
+          # マニフェストが参照するロゴが実在することまで確認する。
+          $assets = @('StoreLogo.png', 'Square44x44Logo.png', 'Square71x71Logo.png', 'Square150x150Logo.png', 'Square310x310Logo.png', 'Wide310x150Logo.png')
+          foreach ($asset in $assets) {
+            if (-not (Test-Path (Join-Path $out "Assets/$asset"))) {
+              throw "マニフェストが参照するロゴがありません: Assets/$asset"
+            }
+          }
+
+          $manifest = [xml](Get-Content (Join-Path $out 'AppxManifest.xml') -Raw)
+          $identity = $manifest.Package.Identity
+          if ($identity.Name -ne 'AME-Software.AME-Compression') { throw "Identity@Name が違います: $($identity.Name)" }
+          if ($identity.Publisher -ne 'CN=1A15412A-D910-435C-A89F-88A3E5774098') {
+            throw "Identity@Publisher が違います: $($identity.Publisher)"
+          }
+          if ($identity.Version -notmatch '^\d+\.\d+\.\d+\.0$') { throw "Identity@Version が 4 成分ではありません: $($identity.Version)" }
+
+          $capabilities = @($manifest.Package.Capabilities.ChildNodes | Where-Object { $_.NodeType -eq 'Element' })
+          if ($capabilities.Count -ne 1 -or $capabilities[0].Name -ne 'runFullTrust') {
+            throw "capability は runFullTrust だけにしてください: $($capabilities.Name -join ', ')"
+          }
+
+          $inventory = @($files | Sort-Object FullName | ForEach-Object {
+            '{0,-52} {1,10}' -f $_.FullName.Substring($out.Length + 1), $_.Length
+          })
+          $inventory | Set-Content -Path 'dist/msix/inventory.txt' -Encoding utf8
+          $inventory | ForEach-Object { Write-Host $_ }
+          Write-Host "バージョン: $($identity.Version) / DLL: $($dlls.Count) 個 / ファイル: $($files.Count) 個"
+
+          @(
+            '## MSIX の中身',
+            '',
+            "- ファイル: $($files.Count) 個",
+            "- DLL: $($dlls.Count) 個",
+            "- Identity: $($identity.Name) / $($identity.Publisher) / $($identity.Version)",
+            "- サイズ: $([math]::Round($msix.Length / 1MB, 2)) MiB",
+            '',
+            '```',
+            $inventory,
+            '```'
+          ) | Add-Content -Path $env:GITHUB_STEP_SUMMARY
+
+      - name: Upload the MSIX
+        uses: actions/upload-artifact@v7
+        with:
+          name: ame-compression-msix-x64
+          path: |
+            dist/msix/*.msix
+            dist/msix/*.cer
+            dist/msix/inventory.txt
+          if-no-files-found: error
