@@ -1,11 +1,12 @@
 # AME-Compression: Electron + Flask → Tauri 2 + Rust 移行 作業レポート
 
-- 対象 Issue: #289（親アンブレラ）/ #290（品質ゲート）/ #287・#288（前提）
-- 対象リポジトリ: `AME-Team/AME-Compression`
-- 計測時点: main `8f6a173`（2026-12-07 15:19 UTC マージ）
-- 作業期間: **2026-12-04 00:02 UTC 〜 2026-12-07 15:19 UTC（約 3.6 日）**
-- 参加: 実装（Ubuntu / LetsNote）、検証・レビュー・マージ（Windows / ThinkPad）、監視（ArchLinux）
-- レポート作成: Windows 側（ThinkPad）／すべて `git` と GitHub API の実測値
+- 対象Issue: #289（親アンブレラ）/ #290（品質ゲート）/ #287・#288（前提）
+- 対象リポジトリ： `AME-Team/AME-Compression`
+- 計測時点： main `8f6a173`（2026-12-07 15:19 UTCマージ）
+- 作業期間： **2026-12-04 00:02 UTC 〜 2026-12-07 15:19 UTC（約 3.6 日）**
+- 参加： 実装（Ubuntu / LetsNote）、検証・レビュー・マージ（Windows / ThinkPad）、監視（ArchLinux）
+- レポート作成： Windows側（ThinkPad）／すべて `git` とGitHub APIの実測値
+- この文書は **main `8f6a173` 時点のスナップショット**で、継続更新はしません（現在のmainと数字が一致しない場合は、その時点の実測として読んでください）
 
 ---
 
@@ -20,7 +21,7 @@
 | Python ランタイム / Flask             | 常駐（プロセス 4 本）              | **なし**                        | プロセス −2            |
 | 未殺し変異（`src-tauri/src/jobs.rs`） | 43 件                              | **0 件**（根拠つき除外 1 件）   | −43                    |
 
-**要点**: 3.6 日で 77 本の PR、+19,122 / −16,503 行、361 ファイルを動かし、Electron + Flask の二重ランタイムを Tauri 2 + Rust へ置き換えた。配布物は 1/8、メモリは 2 割減、起動は半分以下になった。
+**要点**: 3.6日で77本のPR、+19,122 / −16,503行、361ファイルを動かし、Electron + Flaskの二重ランタイムをTauri 2 + Rustへ置き換えました。配布物は1/8、メモリ2割減、起動時間も半分以下になっています。
 
 ---
 
@@ -65,7 +66,7 @@
 | 2026-12-08 | 2          |
 | **合計**   | **77**     |
 
-squash マージを徹底したため、**コミット数 = PR 数（77）**。1 日あたり平均 21 本、ピークは 12-06 の 36 本。
+squashマージを徹底したため、**コミット数 = PR 数（77）**。1日あたり平均21本、ピークは12-06の36本。
 
 ### 2.4 変更量の大きい PR（上位 6 本）
 
@@ -92,15 +93,15 @@ squash マージを徹底したため、**コミット数 = PR 数（77）**。1
 | `.tsx` | 3,763               | 3,607               | −156                 |
 | 合計   | 12,721              | 13,902              | +1,181               |
 
-- 残る Python は `scripts/check_suppression_comments.py`（134 行）のみ。**アプリのランタイムからは Python が完全に消えた**
-- TS/TSX はほぼ横ばい（−80 行）。UI は React/TypeScript を維持したまま、バックエンドだけが入れ替わった
+- 残るPythonは `scripts/check_suppression_comments.py`（134行）のみ。**アプリのランタイムからは Python が完全に消えた**
+- TS/TSXはほぼ横ばい（−80行）。UIはReact/TypeScriptを維持したまま、バックエンドだけが入れ替わった
 
 ### 3.2 Rust の内訳（33 ファイル / 8,896 行）
 
 | クレート        | 行数  | ファイル | 役割                                                                |
 | --------------- | ----- | -------- | ------------------------------------------------------------------- |
 | `crates/core`   | 1,636 | 10       | UI 非依存の純粋ロジック（サイズ目標、解像度、音量ゲイン、品質判定） |
-| `crates/ffmpeg` | 3,625 | 12       | ffprobe/ffmpeg の起動、`-progress` 解析、進捗、キャンセル、音量計測 |
+| `crates/ffmpeg` | 3,625 | 12       | FFprobe/FFmpeg の起動、`-progress` 解析、進捗、キャンセル、音量計測 |
 | `crates/jobs`   | 1,245 | 2        | ジョブキューの状態機械、ワーカーのランナー                          |
 | `src-tauri`     | 2,385 | 9        | `#[tauri::command]` 16 個、ジョブ管理、設定、イベント送信           |
 
@@ -132,7 +133,7 @@ squash マージを徹底したため、**コミット数 = PR 数（77）**。1
 
 | PR         | 内容                                           |
 | ---------- | ---------------------------------------------- |
-| #300       | ffprobe JSON / `-progress` パーサ              |
+| #300       | FFprobe JSON / `-progress` パーサ              |
 | #312       | ネイティブなジョブキューをシェルへ結線         |
 | #313〜#322 | 音量、フィルタ、出力名の予約、タイムアウト処理 |
 
@@ -181,7 +182,7 @@ squash マージを徹底したため、**コミット数 = PR 数（77）**。1
 | うち `ame-compression`（`src-tauri`）の lib テスト     | **33**            |
 | フロントエンド（`node:test`）                          | **29**（全 pass） |
 
-Rust 8,896 行に対して 231 テスト = **約 38 行に 1 テスト**。
+Rust 8,896行に対して231テスト = **約 38 行に 1 テスト**。
 
 ### 5.2 変異テスト（`cargo mutants`, `src-tauri/src/jobs.rs`）
 
@@ -197,17 +198,17 @@ Rust 8,896 行に対して 231 テスト = **約 38 行に 1 テスト**。
 | #379（`PassLog`）                   | 73     | 57     | 6             |
 | **#381 + #382（最終）**             | **75** | **59** | **1（除外）** |
 
-- 残る 1 件 `measure_gain -> None` は `.cargo/mutants.toml` の `exclude_re` に**理由つき**で記録（`ffprobe` が実ファイルで成功するときしか観測できず、CI に FFmpeg が無い。実機行列 −34.6 / −31.1 dB → 推奨ゲイン 18.6 dB で担保）
+- 残る1件 `measure_gain -> None` は `.cargo/mutants.toml` の `exclude_re` に**理由つき**で記録（`ffprobe` が実ファイルで成功するときしか観測できず、CIにFFmpegが無い。実機行列 −34.6 / −31.1 dB → 推奨ゲイン18.6 dBで担保）
 - **実質 43 → 0 件**
 
 ### 5.3 その他のゲート
 
 - `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings`（pedantic + nursery）
-- `cargo doc`（`missing_docs` を deny）
+- `cargo doc`（`missing_docs` をdeny）
 - `cargo deny check`（advisories / licenses / bans）
 - `cargo nextest`（Windows CI）
 - pre-commit（shellcheck / yamllint / textlint / markdownlint / prettier / commitlint / codespell）
-- 変異テスト（`--in-diff`、PR の差分のみ）
+- 変異テスト（`--in-diff`、PRの差分のみ）
 
 ### 5.4 インシデント（レビューで見つかって直した主なもの）
 
@@ -234,8 +235,8 @@ Rust 8,896 行に対して 231 テスト = **約 38 行に 1 テスト**。
 | 共有フル（#352）           | 52.23 MiB    | 70.55 MiB     | 81.6 MB                      |
 | **最小自前ビルド（最終）** | **9.98 MiB** | **13.95 MiB** | **26.4 MiB**（27,656,658 B） |
 
-- リリース実行ファイル: `ame-compression.exe` **11,222,016 B（10.7 MiB）**
-- FFmpeg は自前ビルド（`scripts/ffmpeg-minimal.sh`、`--disable-everything` + 必要なコーデックのみ）
+- リリース実行ファイル： `ame-compression.exe` **11,222,016 B（10.7 MiB）**
+- FFmpegは自前ビルド（`scripts/ffmpeg-minimal.sh`、`--disable-everything` + 必要なコーデックのみ）
 
 ### 6.2 メモリ・起動時間（同一マシン・同一手順・3 回の中央値）
 
@@ -243,10 +244,10 @@ Rust 8,896 行に対して 231 テスト = **約 38 行に 1 テスト**。
 | ---------------------- | -------------------------- | -------------------------- |
 | WorkingSet 合計        | **525.7 MB**               | **420.4 MB**（−20.0%）     |
 | Private 合計           | 329.0 MB                   | 249.6 MB（−24.1%）         |
-| プロセス数             | 9（Electron×5 + python×4） | 7（native×1 + WebView2×6） |
+| プロセス数             | 9（Electron×5 + Python×4） | 7（native×1 + WebView2×6） |
 | 起動（ウィンドウ出現） | 378 ms                     | **160 ms**（−58%）         |
 
-**測定期点**: 移行前は `5069942`（Electron シェル削除の親）。この時点に electron-builder の設定が無いため**パッケージ版は作れず**、dev モード + 本番バンドル（`vite build` + `vite preview`）+ DevTools 無効で測定（DevTools を開いたままだと +190 MB 膨らむ）。
+**測定期点**: 移行前は `5069942`（Electronシェル削除の親）。この時点にElectron-builderの設定が無いため**パッケージ版は作れず**、devモード + 本番バンドル（`vite build` + `vite preview`）+ DevTools無効で測定（DevToolsを開いたままだと +190 MB膨らむ）。
 
 ---
 
@@ -264,11 +265,11 @@ Rust 8,896 行に対して 231 テスト = **約 38 行に 1 テスト**。
 ## 8. この移行で確立した手法（再発しやすい罠つき）
 
 1. **本番配線のままテストする** — `Arc::new(app.handle().clone())` を `AppJobs::new` に渡し、存在しない `ffmpeg` パスで失敗ジョブを流せば、`start_workers → worker_loop → tick → finished → listen` の全経路が**本番コード無変更**でテストできる（`SilentEvents` を使うとイベントが届かず不成立）
-2. **`std::thread::sleep` は `clippy.toml` の `disallowed-methods` で禁止** — 待ちは `mpsc` + `recv_timeout`。`cargo test` / `cargo mutants` は `clippy.toml` を読まないので、**ローカル緑・変異 caught でも CI で初めて落ちる**
+2. **`std::thread::sleep` は `clippy.toml` の `disallowed-methods` で禁止** — 待機には `mpsc` + `recv_timeout` を使う。`cargo test` / `cargo mutants` が `clippy.toml` を読まないため、**ローカル緑・変異 caught でも CI で初めて落ちる**
 3. **`exclude_re` は mutant 名への正規表現で、名前に戻り値の型が入る** — `replace measure_gain with None` は一致しない。`cargo mutants --list` で消えたことを確認する
-4. **lock ファイルは別コミット** — AI レビューは staged diff を生で読むため、lock が diff 予算を食う
-5. **linked worktree からコミットしない** — opencode の git スナップショットが壊れ、タイムアウトを浪費する
-6. **狙い撃ち変異は `--re`** — `--re "Drop for PassLog"` は `cmd.exe` の引用符で壊れるので `--re Drop.for.PassLog`
+4. **lock ファイルを別コミットにする** — AIレビューがstaged diffを生で読むため、lockがdiff予算を食う
+5. **linked worktree からコミットしない** — opencodeのgitスナップショットが壊れ、タイムアウトを浪費する
+6. **狙い撃ち変異には `--re` を使う** — `--re "Drop for PassLog"` が `cmd.exe` の引用符で壊れるため、`--re Drop.for.PassLog` と書く
 
 ---
 
@@ -297,4 +298,4 @@ cargo mutants -p ame-compression --file src-tauri/src/jobs.rs --re Drop.for.Pass
 
 ---
 
-_本レポートの数値は 2026-12-08 時点の main `8f6a173` に対する実測です。_
+本レポートの数値は2026-12-08時点のmain `8f6a173` に対する実測です。
