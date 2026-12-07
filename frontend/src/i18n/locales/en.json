@@ -313,9 +313,6 @@
     "skip_to_content": "Skip to main content",
     "toggle_dropdown": "Toggle dropdown",
     "drop_zone_label": "Add compression files here (drag and drop or press Enter to add)",
-    "comparison_slider": "Before/After comparison slider",
-    "before": "Before",
-    "after": "After",
     "notifications": "Notifications"
   },
   "command_palette": {
