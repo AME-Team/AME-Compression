@@ -285,14 +285,12 @@ cargo mutants --in-diff <(git diff origin/main...HEAD)
 ```text
 ユーザーがファイルを選択 (MediaView)
   → FloatingBar の「圧縮開始」をクリック
-    → POST /api/jobs (backend/api/blueprints/jobs)
-      → job_runner がバックグラウンドスレッドを開始
-        → video.py: compress_video_service() または audio.py: compress_audio_service()
-          → subprocess.Popen(ffmpeg ...)
-            → ProgressParser が標準出力を1行ずつ読み込む
-              → コールバック経由で ProgressEvent を発行
-                → job_runner の状態に保存
-  → フロントエンドが 1 秒ごとに GET /api/jobs をポーリング (useJobs フック)
+    → invoke('enqueue_video' / 'enqueue_audio')（src-tauri/src/jobs.rs）
+      → Queue に積み、空きのあるワーカースレッドが claim する
+        → FfmpegEncoder が FFmpeg の引数を組み立てて起動
+          → ProgressParser が標準出力を1行ずつ読み込み、`job-progress` を emit
+      → 完了時に `job-finished` を emit（JobEvents 経由）
+  → フロントエンドは `job-progress` / `job-finished` を購読し、1 秒ごとの `invoke('list_jobs')` で一覧を更新 (useJobs フック)
     → UI（ProgressPanel, FloatingBar）を更新
       → 完了時: desktop.ts の sendNotification を経由して OS 通知を表示
 ```
@@ -301,35 +299,42 @@ cargo mutants --in-diff <(git diff origin/main...HEAD)
 
 ```text
 SettingsView (React)
-  → GET/PUT /api/settings (backend/api/blueprints/settings)
-    → SettingsManager (シングルトン、ディスク上の JSON ファイル)
-      → クロスプラットフォーム設定ディレクトリ: %APPDATA% / ~/Library/Application Support / ~/.config/AmeCompression
+  → invoke('settings_load') / invoke('settings_save')（src-tauri/src/settings.rs）
+    → ディスク上の JSON ファイル（%APPDATA%\AmeCompression\settings.json、無ければ ~/.config/AmeCompression/settings.json）
 ```
 
 ### 7.3 プロファイルシステム
 
 ```text
 MediaProfile (TypeScript インターフェース、profiles.ts)
-  → localStorage (ブラウザ/Electron) に保存
+  → localStorage に保存
   → loadProfiles() / saveProfiles() を使用してロード/保存
-  → MediaView の設定に適用され、圧縮時に API へ渡される
+  → MediaView の設定に適用され、圧縮時に invoke('enqueue_video' / 'enqueue_audio') へ渡される
 ```
 
 ---
 
-## 8. API エンドポイント (API ENDPOINTS)
+## 8. ウィンドウとの境界 (TAURI COMMANDS)
 
-| メソッド | パス                        | 目的                                  |
-| -------- | --------------------------- | ------------------------------------- |
-| POST     | `/api/jobs`                 | 新しい圧縮ジョブの開始                |
-| GET      | `/api/jobs`                 | ステータス/進捗を含むジョブ一覧の取得 |
-| DELETE   | `/api/jobs/:id`             | 実行中のジョブのキャンセル            |
-| GET      | `/api/media/info`           | メディアファイル情報の取得 (FFprobe)  |
-| POST     | `/api/media/volume-analyze` | 音量レベルの分析                      |
-| GET      | `/api/settings`             | すべての設定の取得                    |
-| PUT      | `/api/settings`             | 設定の更新                            |
+HTTPサーバーはありません。画面は `@tauri-apps/api` の `invoke` で `src-tauri` のコマンドを呼びます
+（`src-tauri/src/lib.rs` の `generate_handler!` が唯一の一覧）。
 
-`POST /api/jobs/video` は `output_container`（`mp4` / `mkv`、既定 `mp4`）を受け付けます。値は大文字小文字・前後の空白・先頭のドットを無視して比較し、それ以外は400で拒否します。出力の拡張子は入力ファイルではなくこの設定から決まります。
+| コマンド                                    | 目的                                               |
+| ------------------------------------------- | -------------------------------------------------- |
+| `enqueue_video` / `enqueue_audio`           | 圧縮ジョブの登録（ジョブ id を返す）               |
+| `list_jobs`                                 | ステータス・進捗を含むジョブ一覧                   |
+| `cancel_job`                                | 実行中／待機中のジョブのキャンセル                 |
+| `worker_error`                              | ワーカーが起動できなかった理由                     |
+| `probe_media`                               | メディア情報の取得（FFprobe）                      |
+| `output_path_for`                           | 入力から出力パスを決める（`_compressed` / `_2` …） |
+| `analyze_volume`                            | 音量レベルの分析（`volumedetect`）                 |
+| `analyze_quality` / `analyze_audio_quality` | 推奨 CRF／ビットレートの算出                       |
+| `settings_load` / `settings_save`           | 設定の読み書き                                     |
+| `select_file` / `select_files`              | ファイル選択ダイアログ                             |
+| `send_notification` / `set_theme_color`     | 通知とテーマ色                                     |
+
+進捗と完了はイベントで届きます（`job-progress` / `job-finished`、`JobEvents` 経由）。
+出力コンテナは `mp4`（既定）か `mkv` で、拡張子は入力ではなく設定から決まります。
 
 ---
 
