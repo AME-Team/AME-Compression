@@ -29,7 +29,7 @@ void test('styles and fonts stay same-origin because the fonts are bundled', () 
   for (const dev of [true, false]) {
     const parsed = parsePolicy(buildContentSecurityPolicy({ dev }))
     const styleSrc = parsed.get('style-src') ?? []
-    assert.equal(styleSrc.includes('https://fonts.googleapis.com'), false)
+    assert.deepEqual(styleSrc.filter((value) => value.startsWith('https://')), [])
     assert.deepEqual(parsed.get('font-src'), ["'self'"])
     const external = [...parsed.values()].flat().filter((value) => value.startsWith('https://'))
     assert.deepEqual(external, [])
