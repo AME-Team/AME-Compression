@@ -146,17 +146,16 @@ letter-spacing: 0.18px;
 
 ### 5.1 コンポーネント一覧
 
-| コンポーネント   | ファイル                        | 概要                                                                         |
-| ---------------- | ------------------------------- | ---------------------------------------------------------------------------- |
-| `Layout`         | `components/Layout.tsx`         | アプリシェル。サイドバー + メインコンテンツ + アクセシビリティスキップリンク |
-| `Sidebar`        | `components/Sidebar.tsx`        | ナビゲーションサイドバー。ロゴ + ナビ項目 + バージョン情報                   |
-| `FloatingBar`    | `components/FloatingBar.tsx`    | 下部ツールバー。プロファイル・進捗モーダル、バッジカウント、スピンローダー   |
-| `ProgressPanel`  | `components/ProgressPanel.tsx`  | ジョブ進捗表示。グラデーション + シマーのプログレスバー、ステータスバッジ    |
-| `SelectDropdown` | `components/SelectDropdown.tsx` | カスタムセレクト。トリガーボタン + ドロップダウンリスト、紫ハイライト        |
-| `ComboBox`       | `MediaView.tsx` 内              | 編集可能ドロップダウン。インラインドロップダウン付き                         |
-| `ToastProvider`  | `components/ToastProvider.tsx`  | トースト通知。3 バリアント（success/error/info）、自動非表示                 |
-| `ConfirmModal`   | `components/ConfirmModal.tsx`   | 確認ダイアログ。3 バリアント（warning/danger/info）、フォーカストラップ      |
-| `CommandPalette` | `components/CommandPalette.tsx` | コマンド検索パレット (`Ctrl+K`)。キーボードナビゲーション                    |
+| コンポーネント   | ファイル                        | 概要                                                                          |
+| ---------------- | ------------------------------- | ----------------------------------------------------------------------------- |
+| `Layout`         | `components/Layout.tsx`         | アプリシェル。サイドバー + メインコンテンツ + アクセシビリティスキップリンク  |
+| `Sidebar`        | `components/Sidebar.tsx`        | ナビゲーションサイドバー。ロゴ + ナビ項目 + バージョン情報                    |
+| `FloatingBar`    | `components/FloatingBar.tsx`    | 下部ツールバー。プロファイル・進捗モーダル、バッジカウント、スピンローダー    |
+| `ProgressPanel`  | `components/ProgressPanel.tsx`  | ジョブ進捗表示。グラデーション + シマーのプログレスバー、ステータスバッジ     |
+| `Dropdown`       | `components/Dropdown.tsx`       | カスタムセレクト。トリガーボタン + 一覧、`role="combobox"` の編集入力にも対応 |
+| `ToastProvider`  | `components/ToastProvider.tsx`  | トースト通知。3 バリアント（success/error/info）、自動非表示                  |
+| `ConfirmModal`   | `components/ConfirmModal.tsx`   | 確認ダイアログ。3 バリアント（warning/danger/info）、フォーカストラップ       |
+| `CommandPalette` | `components/CommandPalette.tsx` | コマンド検索パレット (`Ctrl+K`)。キーボードナビゲーション                     |
 
 ### 5.2 ビュー一覧
 
