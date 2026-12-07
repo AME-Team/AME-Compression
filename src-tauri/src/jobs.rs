@@ -1027,6 +1027,25 @@ mod command_tests {
     }
 
     #[test]
+    fn an_unknown_id_cannot_be_cancelled() {
+        let app = app_with_jobs();
+
+        assert!(!app.state::<AppJobs>().cancel(4_242));
+        assert_eq!(cancel_job(app.state::<AppJobs>(), 4_242), Ok(false));
+    }
+
+    #[test]
+    fn a_startup_failure_is_reported_to_the_window() {
+        let app = app_with_jobs();
+        *app.state::<AppJobs>().startup_error.lock() = Some("workers could not start".to_owned());
+
+        assert_eq!(
+            worker_error(app.state::<AppJobs>()),
+            Ok(Some("workers could not start".to_owned()))
+        );
+    }
+
+    #[test]
     fn the_audio_command_records_its_kind() {
         let app = app_with_jobs();
 
