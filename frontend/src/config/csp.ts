@@ -1,17 +1,14 @@
 /**
  * Content-Security-Policy shared by the meta tag that `vite.config.ts` injects
  * and the policy the Tauri shell applies (`app.security.csp` in
- * `src-tauri/tauri.conf.json`). Both spelled the policy out by hand and listed
- * only 'self' for style-src and font-src, which blocked the Google Fonts
- * stylesheet and its woff2 files (Issue #282). One builder keeps the dev server
- * and the packaged app in step.
+ * `src-tauri/tauri.conf.json`). One builder keeps the dev server and the
+ * packaged app in step.
+ *
+ * フォントはアプリへ同梱している（`src/index.css` の @font-face）。外部
+ * オリジンを許可しないため、`style-src` と `font-src` は `'self'` だけで
+ * 足りる。以前は Google Fonts の 2 オリジンを許可していたが、通信ゼロを
+ * 保証するために同梱へ切り替えた。
  */
-
-/** Google Fonts serves the `@font-face` stylesheet itself from this origin. */
-const FONT_STYLESHEET_ORIGIN = 'https://fonts.googleapis.com'
-
-/** Google Fonts serves the woff2 binaries from this origin. */
-const FONT_FILE_ORIGIN = 'https://fonts.gstatic.com'
 
 /**
  * Tauri's IPC endpoints. The shell needs them; the policy is also injected as
@@ -31,7 +28,7 @@ export interface CspOptions {
 export function buildContentSecurityPolicy({ dev }: CspOptions): string {
   // 'unsafe-inline' is dev-only: Vite and Tailwind inject <style> tags for hot
   // reload, whereas the production build ships one extracted stylesheet.
-  const styleSrc = ["'self'", FONT_STYLESHEET_ORIGIN, ...(dev ? ["'unsafe-inline'"] : [])]
+  const styleSrc = ["'self'", ...(dev ? ["'unsafe-inline'"] : [])]
 
   const directives: readonly (readonly [string, readonly string[]])[] = [
     ['default-src', ["'self'"]],
@@ -39,7 +36,7 @@ export function buildContentSecurityPolicy({ dev }: CspOptions): string {
     ['style-src', styleSrc],
     ['connect-src', ["'self'", ...IPC_ORIGINS, ...(dev ? DEV_SERVER_ORIGINS : [])]],
     ['img-src', ["'self'", 'data:']],
-    ['font-src', ["'self'", FONT_FILE_ORIGIN]],
+    ['font-src', ["'self'"]],
   ]
 
   return directives.map(([name, values]) => `${name} ${values.join(' ')}`).join('; ')

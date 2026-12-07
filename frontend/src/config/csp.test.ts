@@ -23,23 +23,22 @@ void test('both modes keep the renderer locked to same-origin scripts', () => {
   }
 })
 
-void test('Google Fonts is allowed in both modes', () => {
-  // Regression guard for Issue #282: without these two origins every woff2 fetch
-  // is blocked and the UI falls back to a system font.
+void test('styles and fonts stay same-origin because the fonts are bundled', () => {
+  // 同梱フォント（src/assets/fonts）だけを読む。外部オリジンが戻ると
+  // オフライン動作と「通信しない」という申請文が崩れるため、ここで固定する。
   for (const dev of [true, false]) {
     const parsed = parsePolicy(buildContentSecurityPolicy({ dev }))
-    assert.deepEqual(parsed.get('style-src')?.includes('https://fonts.googleapis.com'), true)
-    assert.deepEqual(parsed.get('font-src'), ["'self'", 'https://fonts.gstatic.com'])
+    const styleSrc = parsed.get('style-src') ?? []
+    assert.equal(styleSrc.includes('https://fonts.googleapis.com'), false)
+    assert.deepEqual(parsed.get('font-src'), ["'self'"])
+    const external = [...parsed.values()].flat().filter((value) => value.startsWith('https://'))
+    assert.deepEqual(external, [])
   }
 })
 
 void test('dev-only relaxations stay out of the production policy', () => {
   const dev = parsePolicy(buildContentSecurityPolicy({ dev: true }))
-  assert.deepEqual(dev.get('style-src'), [
-    "'self'",
-    'https://fonts.googleapis.com',
-    "'unsafe-inline'",
-  ])
+  assert.deepEqual(dev.get('style-src'), ["'self'", "'unsafe-inline'"])
   assert.deepEqual(dev.get('connect-src'), [
     "'self'",
     'ipc:',
@@ -49,7 +48,7 @@ void test('dev-only relaxations stay out of the production policy', () => {
   ])
 
   const prod = parsePolicy(buildContentSecurityPolicy({ dev: false }))
-  assert.deepEqual(prod.get('style-src'), ["'self'", 'https://fonts.googleapis.com'])
+  assert.deepEqual(prod.get('style-src'), ["'self'"])
   assert.deepEqual(prod.get('connect-src'), ["'self'", 'ipc:', 'http://ipc.localhost'])
   const sources = [...prod.values()].flat()
   assert.equal(sources.includes('*'), false)

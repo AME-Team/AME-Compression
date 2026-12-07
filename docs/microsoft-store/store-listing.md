@@ -9,8 +9,9 @@ Partner Centerの「ストアの掲載情報」へ貼り付けるテキストで
 
 ## 短い説明（100文字以内）
 
-- 英語：Compress video to SVT-AV1 and audio to MP3 fully offline. FFmpeg is bundled, and the app never connects to the network。
-- 日本語：動画をSVT-AV1へ、音声をMP3へ、すべてオフラインで圧縮するアプリです。FFmpegを同梱し、ネットワークへ接続しません。
+英語：Compress video to SVT-AV1 and audio to MP3 fully offline. FFmpeg and the UI fonts are bundled, and the app never connects to the network.
+
+日本語：動画をSVT-AV1へ、音声をMP3へ、すべてオフラインで圧縮するアプリです。FFmpegとUIのフォントを同梱し、ネットワークへ接続しません。
 
 ## 説明
 
@@ -25,7 +26,7 @@ Partner Centerの「ストアの掲載情報」へ貼り付けるテキストで
   - Automatic loudness normalisation, measured before the encode.
   - Batch queue with per-job progress, cancel and result history.
   - Profiles for repeatable settings, in Japanese and English.
-  - Bundled FFmpeg builds, so nothing else needs installing.
+  - Bundled FFmpeg builds and UI fonts, so nothing else needs installing.
   - No account, no telemetry, no network access.
 
 - 日本語：
@@ -39,7 +40,7 @@ Partner Centerの「ストアの掲載情報」へ貼り付けるテキストで
   - 符号化の前に音量を測定し、自動で音量をそろえます。
   - 複数ジョブのキュー、進捗表示、中断、結果の履歴を備えます。
   - 設定をプロファイルとして保存でき、表示は日本語と英語に対応します。
-  - FFmpegを同梱するため、別途インストールするものはありません。
+  - FFmpegとUIのフォントを同梱するため、別途インストールするものはありません。
   - アカウント登録は不要です。外部への送信は行いません。
 
 ## 検索キーワード（7個まで）
@@ -73,5 +74,6 @@ Storeの要件は1280x720以上のPNGです。実機で次の4枚を撮ります
 
 ## このバージョンの新機能
 
-- 英語：First Microsoft Store release. Video compression with SVT-AV1, audio compression to MP3, batch queue and profiles。
-- 日本語：Microsoft Storeでの初回リリースです。SVT-AV1による動画圧縮、MP3への音声圧縮、ジョブキュー、プロファイルに対応します。
+英語：First Microsoft Store release. Video compression with SVT-AV1, audio compression to MP3, batch queue and profiles.
+
+日本語：Microsoft Storeでの初回リリースです。SVT-AV1による動画圧縮、MP3への音声圧縮、ジョブキュー、プロファイルに対応します。

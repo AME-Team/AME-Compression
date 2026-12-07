@@ -102,7 +102,7 @@ max_line_length = 72
 # -----------------------------------------------------------------------------
 # Binary files — EditorConfig ignores these but we list them for clarity.
 # -----------------------------------------------------------------------------
-[*.{png,jpg,jpeg,gif,webp,ico,icns,zip,gz,tar,tgz,whl,exe,dll,so,dylib,bin}]
+[*.{png,jpg,jpeg,gif,webp,ico,icns,woff2,ttf,otf,zip,gz,tar,tgz,whl,exe,dll,so,dylib,bin}]
 charset = unset
 end_of_line = unset
 insert_final_newline = unset

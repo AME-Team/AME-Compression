@@ -1,7 +1,8 @@
 # 同梱サードパーティライセンス
 
-このアプリはFFmpeg（LGPLビルド）と、そのビルドにリンクされたライブラリを
-同梱しています。各コンポーネントのライセンスは次のとおりです。
+このアプリはFFmpeg（LGPLビルド）と、そのビルドにリンクされたライブラリ、
+およびUI用のフォント（Notoフォント）を同梱しています。各コンポーネントの
+ライセンスは次のとおりです。
 
 | コンポーネント                                                                            | ライセンス                            | 入手元                                   |
 | ----------------------------------------------------------------------------------------- | ------------------------------------- | ---------------------------------------- |
@@ -13,6 +14,15 @@
 | libiconv                                                                                  | LGPL v2.1                             | https://www.gnu.org/software/libiconv/   |
 | zlib（`libz`）                                                                            | zlib License                          | https://zlib.net/                        |
 | MinGW-w64 ランタイム（`libwinpthread` ほか）                                              | MIT / BSD 系                          | https://www.mingw-w64.org/               |
+| Noto Sans JP（`NotoSansJP-VF.woff2`）                                                     | SIL OFL 1.1                           | https://github.com/google/fonts          |
+| Noto Sans（`NotoSans-VF.woff2`）                                                          | SIL OFL 1.1                           | https://github.com/google/fonts          |
+| Noto Sans Mono（`NotoSansMono-VF.woff2`）                                                 | SIL OFL 1.1                           | https://github.com/google/fonts          |
+
+## 同梱フォント
+
+UIのフォントはアプリへ同梱しており、外部の配信元へは接続しません。OFL 1.1の
+全文と著作権表示は `LICENSE_FONTS_OFL.txt` にあります。ダウンロードしたTrueType
+ファイルはWOFF2コンテナへ詰め替えただけで、グリフとメトリクスは変更していません。
 
 ## ソースの入手
 

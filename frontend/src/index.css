@@ -1,5 +1,32 @@
 @import 'tailwindcss';
 
+/* ─── 同梱フォント（外部へ取りに行かない） ───
+   可変フォント 1 本で 400–700 を賄う。Serif は同梱せず OS の serif へ落とす。
+   ライセンス全文は LICENSE_FONTS_OFL.txt。 */
+@font-face {
+  font-family: 'Noto Sans JP';
+  src: url('./assets/fonts/NotoSansJP-VF.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Noto Sans';
+  src: url('./assets/fonts/NotoSans-VF.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Noto Sans Mono';
+  src: url('./assets/fonts/NotoSansMono-VF.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
 @theme {
   --font-sans: var(--font-ui-sans);
   --font-serif: var(--font-ui-serif);
