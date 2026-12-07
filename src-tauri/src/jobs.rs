@@ -1132,7 +1132,7 @@ mod job_helpers_tests {
     use std::path::PathBuf;
 
     use super::{
-        COMPRESSION_MODE_TARGET_SIZE, FfmpegEncoder, JobSettings, OutputReservation,
+        COMPRESSION_MODE_TARGET_SIZE, FfmpegEncoder, JobSettings, OutputReservation, PassLog,
         VideoJobRequest, describe, describe_state, gain_from_levels, last_meaningful_line,
         measure_gain, prune_oldest, resolve_gain, result_for, settings_path, tick,
     };
@@ -1205,6 +1205,26 @@ mod job_helpers_tests {
         let path = JobSettings::default_path().expect("a home is known");
 
         assert!(path.ends_with(std::path::Path::new("AmeCompression/settings.json")));
+    }
+
+    #[test]
+    fn a_pass_log_removes_both_statistics_files() {
+        let log = PassLog::new(std::path::Path::new("out.mkv"));
+        let base = log.path().to_owned();
+        let stats = ["-0.log", "-0.log.mbtree"].map(|suffix| {
+            let mut path = base.as_os_str().to_owned();
+            path.push(suffix);
+            PathBuf::from(path)
+        });
+        for path in &stats {
+            std::fs::write(path, b"x").expect("the fixture is written");
+        }
+
+        drop(log);
+
+        for path in &stats {
+            assert!(!path.exists(), "{} should be gone", path.display());
+        }
     }
 
     #[test]
