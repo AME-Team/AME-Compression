@@ -190,7 +190,8 @@ fn resolve_gain(raw: Option<&str>, input: &std::path::Path) -> Result<Option<f32
 
 /// Runs `volumedetect` and returns the recommended gain, if it can be read.
 fn measure_gain(input: &std::path::Path) -> Option<f32> {
-    gain_from_levels(crate::probe::measure_levels(input)?)
+    let levels = crate::probe::measure_levels(input)?;
+    Some(gain_from_levels(levels))
 }
 
 /// Turns a `volumedetect` result into the gain the encode applies.
@@ -199,8 +200,8 @@ fn measure_gain(input: &std::path::Path) -> Option<f32> {
     clippy::cast_possible_truncation,
     reason = "a volume gain is a small number of decibels, far inside f32"
 )]
-fn gain_from_levels(levels: ame_ffmpeg::VolumeLevels) -> Option<f32> {
-    Some(ame_core::volume::recommended_gain(levels.mean_db, levels.max_db) as f32)
+fn gain_from_levels(levels: ame_ffmpeg::VolumeLevels) -> f32 {
+    ame_core::volume::recommended_gain(levels.mean_db, levels.max_db) as f32
 }
 
 /// Frees the output name this job reserved, on every exit path.
@@ -1196,7 +1197,7 @@ mod job_helpers_tests {
             max_db: -12.0,
         };
 
-        assert_eq!(gain_from_levels(levels), Some(11.0));
+        assert!((gain_from_levels(levels) - 11.0).abs() < f32::EPSILON);
     }
 
     #[test]
@@ -1210,9 +1211,9 @@ mod job_helpers_tests {
     fn a_reservation_hands_its_name_back() {
         let dir = std::env::temp_dir().join(format!("ame-names-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("the fixture directory exists");
-        let input = dir.join("clip.mkv");
-        std::fs::write(&input, b"x").expect("the fixture is written");
-        let input = input.to_string_lossy().into_owned();
+        let fixture = dir.join("clip.mkv");
+        std::fs::write(&fixture, b"x").expect("the fixture is written");
+        let input = fixture.to_string_lossy().into_owned();
 
         let first =
             crate::probe::output_path_for(input.clone(), "mkv".to_owned()).expect("a name is free");
@@ -1220,7 +1221,7 @@ mod job_helpers_tests {
             .expect("a second name is free");
         assert_ne!(first, taken, "the reserved name is skipped");
 
-        drop(OutputReservation(std::path::PathBuf::from(&first)));
+        drop(OutputReservation(PathBuf::from(&first)));
 
         let again = crate::probe::output_path_for(input, "mkv".to_owned()).expect("a name is free");
         assert_eq!(again, first, "the released name is reused");
