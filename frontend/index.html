@@ -5,17 +5,11 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>AME Compression</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <!--
-      フォントは ame-ui-typography 規約に従い Google Fonts (Noto Sans/Serif JP, Noto Sans Mono) から配信する。
-      Electron オフライン時は --font-ui-* のフォールバックスタック（システム sans-serif）に
-      自動でフォールバックするため表示は破綻しない（進行性拡張）。
+      フォントはアプリへ同梱する（`src/assets/fonts/` の woff2、`src/index.css` の
+      @font-face）。外部オリジンへは一切取りに行かないため、オフラインでも
+      同じ書体で表示される。ライセンスは LICENSE_FONTS_OFL.txt。
     -->
-    <link
-      href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&family=Noto+Sans:wght@400;500;600;700&family=Noto+Serif+JP:wght@500;600;700&family=Noto+Serif:wght@500;600;700&family=Noto+Sans+Mono:wght@400;500;600;700&display=swap"
-      rel="stylesheet"
-    />
     <script>
       ;(function () {
         // 保存済みテーマ/アクセントを初回描画前に適用して FOUC を防ぐ。

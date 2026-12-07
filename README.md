@@ -74,6 +74,17 @@ npm run tauri build
 
 生成されるインストーラーは未署名です。初回起動時にSmartScreenの警告が出る場合は「詳細情報」から実行してください（コード署名は今後の課題）。
 
+### 3. Microsoft Store（MSIX）
+
+Microsoft Storeへ提出するMSIXは、`MSIX`ワークフロー（`.github/workflows/build-msix.yml`）が`tauri build`の成果物から組み立てます。手元で作る場合は、同梱FFmpegを`src-tauri/binaries`へ置いたうえで次のコマンドを実行します。
+
+```powershell
+npm run tauri build -- --config src-tauri/tauri.bundle.json
+pwsh scripts/build_msix.ps1 -SkipBuild
+```
+
+出力は`dist/msix/`です。Store提出までの手順と、実機でのWACK実行は`docs/microsoft-store/release-checklist.md`にまとめています。
+
 ## 🧪 テスト
 
 ```bash

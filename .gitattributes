@@ -20,4 +20,7 @@
 *.jpeg binary
 *.gif binary
 *.ico binary
+*.woff2 binary
+*.ttf binary
+*.otf binary
 *.svg text eol=lf

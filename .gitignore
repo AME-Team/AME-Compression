@@ -246,3 +246,16 @@ node_modules/
 mutants.out.old/
 
 /src-tauri/gen/
+
+# =============================================================================
+# MSIX / Microsoft Store
+# =============================================================================
+# パッケージ本体（`scripts/build_msix.ps1` の出力）と署名素材はコミットしない。
+# 証明書は CI が使い捨てを生成し、Store 提出物は Store が署名する。
+*.msix
+*.msixupload
+*.appx
+*.appxupload
+*.pfx
+*.cer
+packaging/msix/out/

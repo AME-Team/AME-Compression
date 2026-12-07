@@ -121,8 +121,11 @@ repos:
       - id: check-case-conflict
       - id: check-symlinks
       - id: detect-private-key
+      # 同梱フォント（Noto, OFL）は 1 ファイル 4 MiB を超える。意図した同梱物
+      # なので、フォントだけサイズ上限の対象から外す。
       - id: check-added-large-files
         args: [--maxkb=500]
+        exclude: ^frontend/src/assets/fonts/.*\.woff2$
       - id: check-executables-have-shebangs
       - id: check-shebang-scripts-are-executable
       - id: forbid-new-submodules
@@ -231,7 +234,8 @@ repos:
               frontend/yarn\.lock|
               package-lock\.json|
               \.git/.*|
-              assets/.*
+              assets/.*|
+              frontend/src/assets/fonts/.*\.woff2
           )$
 
   # ===========================================================================

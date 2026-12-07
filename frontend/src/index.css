@@ -1,5 +1,32 @@
 @import 'tailwindcss';
 
+/* ─── 同梱フォント（外部へ取りに行かない） ───
+   可変フォント 1 本で 400–700 を賄う。Serif は同梱せず OS の serif へ落とす。
+   ライセンス全文は LICENSE_FONTS_OFL.txt。 */
+@font-face {
+  font-family: 'Noto Sans JP';
+  src: url('./assets/fonts/NotoSansJP-VF.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Noto Sans';
+  src: url('./assets/fonts/NotoSans-VF.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Noto Sans Mono';
+  src: url('./assets/fonts/NotoSansMono-VF.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
 @theme {
   --font-sans: var(--font-ui-sans);
   --font-serif: var(--font-ui-serif);
@@ -17,9 +44,11 @@
 /* ─── Language-specific font stacks ─── */
 :root {
   --font-ui-ja-sans: 'Noto Sans JP', sans-serif;
-  --font-ui-ja-serif: 'Noto Serif JP', serif;
+  /* Serif は同梱しない（バンドルサイズ優先）。OS 標準の明朝へ落とすので、
+     Windows / macOS で実際に存在する書体を先に並べる。 */
+  --font-ui-ja-serif: 'Yu Mincho', 'Hiragino Mincho ProN', 'Noto Serif JP', serif;
   --font-ui-en-sans: 'Noto Sans', sans-serif;
-  --font-ui-en-serif: 'Noto Serif', serif;
+  --font-ui-en-serif: 'Times New Roman', 'Noto Serif', serif;
   --font-ui-mono: 'Noto Sans Mono', 'Noto Sans JP', monospace;
   --font-ui-sans: var(--font-ui-en-sans);
   --font-ui-serif: var(--font-ui-en-serif);
