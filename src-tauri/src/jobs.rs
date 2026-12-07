@@ -1027,6 +1027,40 @@ mod command_tests {
     }
 
     #[test]
+    fn a_started_worker_reports_the_job_it_ran() {
+        // The production wiring: the handle itself is the listener, and the
+        // binary below does not exist, so the encode fails fast and still has to
+        // come back through `start_workers` -> `worker_loop` -> `finished`.
+        let app = mock_builder()
+            .build(mock_context(noop_assets()))
+            .expect("the mock app builds");
+        let handle = app.handle().clone();
+        let managed = app.manage(AppJobs::new(
+            PathBuf::from("ffmpeg-that-does-not-exist"),
+            Arc::new(handle),
+            1,
+            None,
+        ));
+        assert!(managed, "the state is managed once");
+        // A channel replaces polling: `thread::sleep` is on the gate's
+        // disallowed list, and `recv_timeout` waits on the event instead.
+        let (sender, receiver) = std::sync::mpsc::channel::<String>();
+        let _listener = app.listen("job-finished", move |event| {
+            let _sent = sender.send(event.payload().to_owned());
+        });
+
+        let id = enqueue_video(app.state::<AppJobs>(), video_request()).expect("queued");
+        app.state::<AppJobs>().start_workers(1);
+
+        let payload = receiver
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .expect("the worker reports the job it ran");
+        assert!(payload.contains(&format!("\"id\":{id}")));
+        assert!(payload.contains("failed"), "{payload}");
+        assert!(receiver.try_recv().is_err(), "one event per job");
+    }
+
+    #[test]
     fn an_unknown_id_cannot_be_cancelled() {
         let app = app_with_jobs();
 
