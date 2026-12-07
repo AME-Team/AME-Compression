@@ -99,15 +99,20 @@ jobs:
         if: github.event_name == 'pull_request'
         run: |
           set -euo pipefail
-          git fetch --no-tags --depth=1 origin "${{ github.base_ref }}"
-          git diff --name-only "origin/${{ github.base_ref }}...HEAD" > changed-files.txt
+          base="origin/${{ github.base_ref }}"
+          # A shallow fetch leaves no merge base, and `...` needs one: a squash
+          # merge on main rewrites history, so `--depth=1` fails with "no merge
+          # base" the moment main moves while the PR is in flight (#375).
+          git fetch --no-tags --deepen=200 origin "${{ github.base_ref }}"
+          git diff --name-only "$base...HEAD" > changed-files.txt
           # Skip the expensive mutant run when the PR touches no Rust at all
           # (docs, CI, frontend). A Rust change still runs the full diff gate.
           if ! grep -qE '^(crates/|src-tauri/|Cargo\.(toml|lock)$|rust-toolchain\.toml$|clippy\.toml$|deny\.toml$)' changed-files.txt; then
             echo "No Rust changes in this PR; skipping mutation testing."
             exit 0
           fi
-          git diff "origin/${{ github.base_ref }}...HEAD" > pr.diff
+          # Two-dot is enough for the diff itself; it does not need an ancestor.
+          git diff "$base" HEAD > pr.diff
           # Every crate in the workspace is mutated, so a new crate cannot be
           # forgotten here again (#303, #310). `src-tauri` is the one exception:
           # it is exercised by the Windows build and the manual E2E pass, not by
