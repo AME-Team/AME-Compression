@@ -1027,6 +1027,44 @@ mod command_tests {
     }
 
     #[test]
+    fn a_started_worker_reports_the_job_it_ran() {
+        use std::time::{Duration, Instant};
+
+        // The production wiring: the handle itself is the listener, and the
+        // binary below does not exist, so the encode fails fast and still has to
+        // come back through `start_workers` -> `worker_loop` -> `finished`.
+        let app = mock_builder()
+            .build(mock_context(noop_assets()))
+            .expect("the mock app builds");
+        let handle = app.handle().clone();
+        let managed = app.manage(AppJobs::new(
+            PathBuf::from("ffmpeg-that-does-not-exist"),
+            Arc::new(handle),
+            1,
+            None,
+        ));
+        assert!(managed, "the state is managed once");
+        let finished = Arc::new(parking_lot::Mutex::new(Vec::<String>::new()));
+        let sink = Arc::clone(&finished);
+        let _listener = app.listen("job-finished", move |event| {
+            sink.lock().push(event.payload().to_owned());
+        });
+
+        let id = enqueue_video(app.state::<AppJobs>(), video_request()).expect("queued");
+        app.state::<AppJobs>().start_workers(1);
+
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < deadline && finished.lock().is_empty() {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+
+        let payloads = finished.lock().clone();
+        assert_eq!(payloads.len(), 1, "one event per job");
+        assert!(payloads[0].contains(&format!("\"id\":{id}")));
+        assert!(payloads[0].contains("failed"), "{}", payloads[0]);
+    }
+
+    #[test]
     fn an_unknown_id_cannot_be_cancelled() {
         let app = app_with_jobs();
 
