@@ -189,14 +189,19 @@ fn resolve_gain(raw: Option<&str>, input: &std::path::Path) -> Result<Option<f32
 }
 
 /// Runs `volumedetect` and returns the recommended gain, if it can be read.
+fn measure_gain(input: &std::path::Path) -> Option<f32> {
+    let levels = crate::probe::measure_levels(input)?;
+    Some(gain_from_levels(levels))
+}
+
+/// Turns a `volumedetect` result into the gain the encode applies.
 #[expect(
     clippy::as_conversions,
     clippy::cast_possible_truncation,
     reason = "a volume gain is a small number of decibels, far inside f32"
 )]
-fn measure_gain(input: &std::path::Path) -> Option<f32> {
-    let levels = crate::probe::measure_levels(input)?;
-    Some(ame_core::volume::recommended_gain(levels.mean_db, levels.max_db) as f32)
+fn gain_from_levels(levels: ame_ffmpeg::VolumeLevels) -> f32 {
+    ame_core::volume::recommended_gain(levels.mean_db, levels.max_db) as f32
 }
 
 /// Frees the output name this job reserved, on every exit path.
@@ -1127,9 +1132,9 @@ mod job_helpers_tests {
     use std::path::PathBuf;
 
     use super::{
-        COMPRESSION_MODE_TARGET_SIZE, FfmpegEncoder, VideoJobRequest, describe, describe_state,
-        last_meaningful_line, measure_gain, prune_oldest, resolve_gain, result_for, settings_path,
-        tick,
+        COMPRESSION_MODE_TARGET_SIZE, FfmpegEncoder, JobSettings, OutputReservation,
+        VideoJobRequest, describe, describe_state, gain_from_levels, last_meaningful_line,
+        measure_gain, prune_oldest, resolve_gain, result_for, settings_path, tick,
     };
 
     /// A request with every field set to something harmless.
@@ -1183,6 +1188,44 @@ mod job_helpers_tests {
         // `auto` on a file that cannot be measured leaves the audio alone.
         assert_eq!(resolve_gain(Some("auto"), missing), Ok(None));
         assert!(measure_gain(missing).is_none());
+    }
+
+    #[test]
+    fn the_levels_become_the_gain_the_encode_applies() {
+        let levels = ame_ffmpeg::VolumeLevels {
+            mean_db: -30.0,
+            max_db: -12.0,
+        };
+
+        assert!((gain_from_levels(levels) - 11.0).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn the_default_settings_path_ends_with_the_settings_file() {
+        let path = JobSettings::default_path().expect("a home is known");
+
+        assert!(path.ends_with(std::path::Path::new("AmeCompression/settings.json")));
+    }
+
+    #[test]
+    fn a_reservation_hands_its_name_back() {
+        let dir = std::env::temp_dir().join(format!("ame-names-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("the fixture directory exists");
+        let fixture = dir.join("clip.mkv");
+        std::fs::write(&fixture, b"x").expect("the fixture is written");
+        let input = fixture.to_string_lossy().into_owned();
+
+        let first =
+            crate::probe::output_path_for(input.clone(), "mkv".to_owned()).expect("a name is free");
+        let taken = crate::probe::output_path_for(input.clone(), "mkv".to_owned())
+            .expect("a second name is free");
+        assert_ne!(first, taken, "the reserved name is skipped");
+
+        drop(OutputReservation(PathBuf::from(&first)));
+
+        let again = crate::probe::output_path_for(input, "mkv".to_owned()).expect("a name is free");
+        assert_eq!(again, first, "the released name is reused");
+        let _removed = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
