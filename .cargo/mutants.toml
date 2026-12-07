@@ -2,4 +2,11 @@
 #
 # `hide_console` only applies a Windows process-creation flag; no unit test can
 # observe the difference, so its mutant is equivalent rather than missed.
-exclude_re = ["hide_console"]
+exclude_re = [
+    "hide_console",
+    # `measure_gain` answering `None` instead of measuring is only observable
+    # when `ffprobe` succeeds on a real file, and the windows-latest runner ships
+    # no FFmpeg. The real-machine matrix covers this path instead (analyze_volume
+    # on tone.m4a: -34.6 / -31.1 dB, recommended gain 18.6 dB).
+    "replace measure_gain with None",
+]
