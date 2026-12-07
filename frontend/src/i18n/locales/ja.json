@@ -313,9 +313,6 @@
     "skip_to_content": "メインコンテンツへスキップ",
     "toggle_dropdown": "ドロップダウンを開閉",
     "drop_zone_label": "圧縮ファイルをここに追加（ドラッグ＆ドロップまたはEnterキーで追加）",
-    "comparison_slider": "圧縮前後の比較スライダー",
-    "before": "圧縮前",
-    "after": "圧縮後",
     "notifications": "通知"
   },
   "command_palette": {
