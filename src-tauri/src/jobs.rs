@@ -888,6 +888,112 @@ pub fn list_jobs(state: State<'_, AppJobs>) -> Result<Vec<JobView>, String> {
 }
 
 #[cfg(test)]
+mod command_tests {
+    use std::path::PathBuf;
+    use std::sync::Arc;
+
+    use tauri::test::{MockRuntime, mock_builder, mock_context, noop_assets};
+    use tauri::{App, Manager, State};
+
+    use super::{
+        AppJobs, AudioJobRequest, JobEvents, JobFinished, JobProgress, VideoJobRequest, cancel_job,
+        enqueue_audio, enqueue_video, list_jobs, worker_error,
+    };
+
+    /// Accepts events so the state can be built without a real window.
+    #[derive(Debug)]
+    struct SilentEvents;
+
+    impl JobEvents for SilentEvents {
+        fn progress(&self, _payload: JobProgress) {}
+
+        fn finished(&self, _payload: JobFinished) {}
+    }
+
+    /// A mock app with the queue managed and no worker threads started.
+    fn app_with_jobs() -> App<MockRuntime> {
+        let app = mock_builder()
+            .build(mock_context(noop_assets()))
+            .expect("the mock app builds");
+        let managed = app.manage(AppJobs::new(
+            PathBuf::from("ffmpeg"),
+            Arc::new(SilentEvents),
+            1,
+            None,
+        ));
+        assert!(managed, "the state is managed once");
+        app
+    }
+
+    fn video_request() -> VideoJobRequest {
+        VideoJobRequest {
+            input: PathBuf::from("clip.mp4"),
+            output: PathBuf::from("out.mkv"),
+            source_width: 640,
+            source_height: 480,
+            duration_us: None,
+            crf: 30,
+            preset: 6,
+            max_fps: None,
+            ten_bit: false,
+            visual_tuning: false,
+            audio_enabled: true,
+            audio_bitrate_kbps: 192,
+            compression_mode: None,
+            target_size_bytes: None,
+            target_size_percent: None,
+            volume_gain_db: None,
+            denoise_level: None,
+            resolution: None,
+        }
+    }
+
+    fn audio_request() -> AudioJobRequest {
+        AudioJobRequest {
+            input: PathBuf::from("tone.m4a"),
+            output: PathBuf::from("tone.mp3"),
+            bitrate: None,
+            keep_metadata: None,
+            volume_gain_db: None,
+            denoise_level: None,
+        }
+    }
+
+    #[test]
+    fn the_video_commands_reach_the_queue() {
+        let app = app_with_jobs();
+
+        let id = enqueue_video(app.state::<AppJobs>(), video_request()).expect("queued");
+        let jobs = list_jobs(app.state::<AppJobs>()).expect("listed");
+
+        assert_eq!(jobs.len(), 1);
+        assert_eq!(jobs[0].id, id);
+        assert_eq!(jobs[0].label, "clip.mp4");
+        assert_eq!(jobs[0].kind, "video");
+        assert_eq!(
+            worker_error(app.state::<AppJobs>()).expect("readable"),
+            None
+        );
+
+        let state: State<'_, AppJobs> = app.state::<AppJobs>();
+        assert!(cancel_job(state, id).expect("cancelled"));
+    }
+
+    #[test]
+    fn the_audio_command_records_its_kind() {
+        let app = app_with_jobs();
+
+        let id = enqueue_audio(app.state::<AppJobs>(), audio_request()).expect("queued");
+        let jobs = list_jobs(app.state::<AppJobs>()).expect("listed");
+
+        assert_eq!(jobs.len(), 1);
+        assert_eq!(jobs[0].id, id);
+        assert_eq!(jobs[0].label, "tone.m4a");
+        assert_eq!(jobs[0].kind, "audio");
+    }
+}
+
+#[cfg(test)]
 mod encoder_tests {
     use std::collections::HashMap;
     use std::path::{Path, PathBuf};
