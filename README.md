@@ -27,13 +27,26 @@ FFmpegを別途インストールする必要はありません。macOS / Linux�
 
 ### 2. ソースから実行
 
-アプリケーションのルートディレクトリで以下のコマンドを実行します（Windows x64前提）。
+アプリケーションのルートディレクトリで以下を実行します（Windows x64前提）。
 
 ```bash
-make dev
+npm ci
+npm ci --prefix frontend
+npm run tauri dev
 ```
 
-`make dev` は `npm ci` の後に `npm run tauri dev` を実行します。`src-tauri` はWindows専用の依存を含むため、Linuxではコンパイルできません（詳細は [CONTRIBUTING.md](CONTRIBUTING.md)）。
+`make dev` は同じ処理（`npm ci` → `npm run tauri dev`）を行うショートカットですが、**素の Windows には `make` が入っていない**ため、コマンドが見つからない場合は上の3行を使ってください。
+
+### 3. バンドル版をビルド
+
+`src-tauri/binaries/` に同梱用の最小FFmpeg（`ffmpeg.exe` / `ffprobe.exe` / DLL群）が必要です。CIのartifactをそのまま置くのが最短です。
+
+```bash
+gh run download -n ffmpeg-minimal-win64 -D src-tauri/binaries
+npm run tauri build -- --config src-tauri/tauri.bundle.json
+```
+
+このディレクトリが空のままバンドル設定を渡すと、`resource path binaries\ffprobe.exe doesn't exist` でビルドが止まります（`tauri.bundle.json` がFFmpegをresourceとして同梱するため）。`src-tauri/binaries/` はリポジトリに含めず、コミットもしないでください。
 
 ## 📄 ドキュメント
 
