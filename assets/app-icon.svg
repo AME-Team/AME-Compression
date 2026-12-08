@@ -1,0 +1,179 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024" role="img" aria-label="AME-Compression Application Icon">
+  <defs>
+    <!-- Base squircle background gradient -->
+    <linearGradient id="bgGrad" x1="120" y1="60" x2="904" y2="964" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1A2946"/>
+      <stop offset="50%" stop-color="#0F192E"/>
+      <stop offset="100%" stop-color="#070C18"/>
+    </linearGradient>
+
+    <!-- Subtle ambient emerald/cyan glow behind central emblem -->
+    <radialGradient id="ambientGlow" cx="512" cy="500" r="390" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#10B981" stop-opacity="0.26"/>
+      <stop offset="55%" stop-color="#06B6D4" stop-opacity="0.10"/>
+      <stop offset="100%" stop-color="#06B6D4" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Smooth Fluent top-light falloff (no hard gloss horizon) -->
+    <radialGradient id="topLight" cx="512" cy="60" r="560" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.12"/>
+      <stop offset="60%" stop-color="#FFFFFF" stop-opacity="0.02"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Outer border stroke gradient -->
+    <linearGradient id="tileRim" x1="512" y1="48" x2="512" y2="976" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#CBD5E1" stop-opacity="0.38"/>
+      <stop offset="50%" stop-color="#38BDF8" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#0F172A" stop-opacity="0.72"/>
+    </linearGradient>
+
+    <!-- Central compressed video card gradient -->
+    <linearGradient id="videoCardGrad" x1="336" y1="268" x2="688" y2="756" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#34D399"/>
+      <stop offset="48%" stop-color="#0891B2"/>
+      <stop offset="100%" stop-color="#0369A1"/>
+    </linearGradient>
+
+    <!-- Smooth continuous top-to-bottom sheen on video card -->
+    <linearGradient id="cardSheen" x1="512" y1="268" x2="512" y2="620" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.24"/>
+      <stop offset="55%" stop-color="#FFFFFF" stop-opacity="0.04"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+
+    <!-- Compression arrow left gradient -->
+    <linearGradient id="arrowLeftGrad" x1="112" y1="512" x2="326" y2="512" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="100%" stop-color="#34D399"/>
+    </linearGradient>
+
+    <!-- Compression arrow right gradient -->
+    <linearGradient id="arrowRightGrad" x1="912" y1="512" x2="698" y2="512" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="100%" stop-color="#34D399"/>
+    </linearGradient>
+
+    <!-- Play button gradient -->
+    <linearGradient id="playGrad" x1="448" y1="406" x2="590" y2="618" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#E2E8F0"/>
+    </linearGradient>
+
+    <!-- Soft drop shadow for central video card -->
+    <filter id="cardShadow" x="-15%" y="-15%" width="130%" height="135%">
+      <feDropShadow dx="0" dy="18" stdDeviation="20" flood-color="#020617" flood-opacity="0.55"/>
+    </filter>
+
+    <!-- Soft shadow for play triangle -->
+    <filter id="playShadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="8" stdDeviation="10" flood-color="#064E3B" flood-opacity="0.42"/>
+    </filter>
+
+    <!-- Soft shadow for arrows -->
+    <filter id="arrowShadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="8" stdDeviation="10" flood-color="#020617" flood-opacity="0.45"/>
+    </filter>
+
+    <!-- Clip path for inner layers -->
+    <clipPath id="tileClip">
+      <rect x="48" y="48" width="928" height="928" rx="212" ry="212"/>
+    </clipPath>
+  </defs>
+
+  <!-- Main rounded square tile -->
+  <rect x="48" y="48" width="928" height="928" rx="212" ry="212" fill="url(#bgGrad)"/>
+
+  <!-- Ambient glow & smooth top light clipped to tile -->
+  <g clip-path="url(#tileClip)">
+    <rect x="48" y="48" width="928" height="928" fill="url(#ambientGlow)"/>
+    <rect x="48" y="48" width="928" height="928" fill="url(#topLight)"/>
+  </g>
+
+  <!-- Subtle outer tile specular rim -->
+  <rect x="52" y="52" width="920" height="920" rx="208" ry="208" fill="none" stroke="url(#tileRim)" stroke-width="8"/>
+
+  <!-- Original (uncompressed) widescreen video frame silhouette -->
+  <rect x="172" y="216" width="680" height="592" rx="64" ry="64"
+        fill="#1E293B" fill-opacity="0.26"
+        stroke="#64748B" stroke-opacity="0.45" stroke-width="10"
+        stroke-dasharray="28 20"/>
+
+  <!-- Subtle film sprocket notches on the outer ghost frame -->
+  <g fill="#64748B" fill-opacity="0.38">
+    <rect x="236" y="252" width="44" height="24" rx="8"/>
+    <rect x="744" y="252" width="44" height="24" rx="8"/>
+    <rect x="236" y="748" width="44" height="24" rx="8"/>
+    <rect x="744" y="748" width="44" height="24" rx="8"/>
+  </g>
+
+  <!-- Central compressed video card -->
+  <g filter="url(#cardShadow)">
+    <rect x="336" y="268" width="352" height="488" rx="68" ry="68" fill="url(#videoCardGrad)"/>
+    <!-- Smooth full-card sheen -->
+    <rect x="336" y="268" width="352" height="488" rx="68" ry="68" fill="url(#cardSheen)"/>
+    <!-- Crisp inner highlight border -->
+    <rect x="342" y="274" width="340" height="476" rx="62" ry="62" fill="none" stroke="#FFFFFF" stroke-opacity="0.30" stroke-width="6"/>
+
+    <!-- Film-frame perforation bars inside top & bottom of the compressed video card -->
+    <g fill="#FFFFFF" fill-opacity="0.34">
+      <rect x="394" y="312" width="52" height="22" rx="11"/>
+      <rect x="486" y="312" width="52" height="22" rx="11"/>
+      <rect x="578" y="312" width="52" height="22" rx="11"/>
+      <rect x="394" y="690" width="52" height="22" rx="11"/>
+      <rect x="486" y="690" width="52" height="22" rx="11"/>
+      <rect x="578" y="690" width="52" height="22" rx="11"/>
+    </g>
+  </g>
+
+  <!-- Optically centered Play triangle inside compressed video card -->
+  <g filter="url(#playShadow)">
+    <path d="M 448 414
+             C 448 398 465 388 479 396
+             L 602 494
+             C 613 503 613 521 602 530
+             L 479 628
+             C 465 636 448 626 448 610
+             Z"
+          fill="url(#playGrad)"/>
+  </g>
+
+  <!-- Left inward compression arrow -->
+  <g filter="url(#arrowShadow)">
+    <path d="M 136 482
+             L 228 482
+             L 228 430
+             C 228 416 244 409 255 418
+             L 322 498
+             C 330 506 330 518 322 526
+             L 255 606
+             C 244 615 228 608 228 594
+             L 228 542
+             L 136 542
+             C 122 542 112 532 112 518
+             L 112 506
+             C 112 492 122 482 136 482
+             Z"
+          fill="url(#arrowLeftGrad)"/>
+  </g>
+
+  <!-- Right inward compression arrow -->
+  <g filter="url(#arrowShadow)">
+    <path d="M 888 482
+             L 796 482
+             L 796 430
+             C 796 416 780 409 769 418
+             L 702 498
+             C 694 506 694 518 702 526
+             L 769 606
+             C 780 615 796 608 796 594
+             L 796 542
+             L 888 542
+             C 902 542 912 532 912 518
+             L 912 506
+             C 912 492 902 482 888 482
+             Z"
+          fill="url(#arrowRightGrad)"/>
+  </g>
+</svg>
