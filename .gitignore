@@ -198,6 +198,9 @@ cython_debug/
 
 # Bundled FFmpeg binaries (downloaded separately)
 bin/
+# `src-tauri/binaries/` holds the same payload for `tauri build --config
+# src-tauri/tauri.bundle.json`; it is a CI artifact, never committed.
+src-tauri/binaries/
 
 # Pyright (Pylance static type checker)
 .pyright/
