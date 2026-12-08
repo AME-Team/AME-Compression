@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Microsoft Store 用の MSIX アイコンアセットを生成する。
 
-素材は `src-tauri/icons/icon.ico` の最大サイズだけです。生成物は
+素材は `assets/app-icon.png`（1024px の元画像）で、無い場合だけ
+`src-tauri/icons/icon.ico` の最大サイズへ落とします。生成物は
 `packaging/msix/assets/` にコミットし、CI はこのスクリプトを実行しません
 （CI に画像処理の依存を持ち込まないため）。
 
@@ -23,7 +24,8 @@ from pathlib import Path
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parent.parent
-SOURCE = ROOT / "src-tauri" / "icons" / "icon.ico"
+SOURCE_PNG = ROOT / "assets" / "app-icon.png"
+SOURCE_ICO = ROOT / "src-tauri" / "icons" / "icon.ico"
 DEST = ROOT / "packaging" / "msix" / "assets"
 
 # 基本ロゴ。Store 提出で必須の 4 種に、タイルが参照する 2 種を加える。
@@ -42,9 +44,19 @@ TARGET_SIZES = (16, 24, 32, 48, 71, 89, 107, 142, 150, 284, 310)
 WIDE = ("Wide310x150Logo.png", 310, 150)
 
 
+def source_path() -> Path:
+    """生成に使う元画像のパスを返す。"""
+    if SOURCE_PNG.is_file():
+        return SOURCE_PNG
+    return SOURCE_ICO
+
+
 def load_source() -> Image.Image:
-    """ICO の中で最も大きいフレームを RGBA で返す。"""
-    with Image.open(SOURCE) as ico:
+    """元画像を RGBA で返す。PNG があればそれを優先する。"""
+    if SOURCE_PNG.is_file():
+        with Image.open(SOURCE_PNG) as master:
+            return master.convert("RGBA")
+    with Image.open(SOURCE_ICO) as ico:
         sizes = ico.info.get("sizes") or {ico.size}
         largest = max(sizes, key=lambda size: size[0] * size[1])
         # Pillow は実行時に ICO のフレーム一覧を `.ico` として付けるが、
@@ -68,13 +80,14 @@ def resize_tile(source: Image.Image, size: tuple[int, int]) -> Image.Image:
 
 
 def main() -> int:
-    if not SOURCE.is_file():
-        print(f"素材が見つかりません: {SOURCE}", file=sys.stderr)
+    origin = source_path()
+    if not origin.is_file():
+        print(f"素材が見つかりません: {origin}", file=sys.stderr)
         return 1
 
     DEST.mkdir(parents=True, exist_ok=True)
     source = load_source()
-    print(f"素材: {SOURCE} ({source.width}x{source.height})")
+    print(f"素材: {origin} ({source.width}x{source.height})")
 
     for name, edge in SQUARE_LOGOS.items():
         resize_tile(source, (edge, edge)).save(DEST / name)
