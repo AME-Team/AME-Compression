@@ -104,21 +104,21 @@ impl Log for Sink {
         if !self.enabled(record.metadata()) {
             return;
         }
-        let mut guard = FILE.lock();
-        let Some(file) = guard.as_mut() else {
-            return;
-        };
+        // Format before taking the lock: the guard then covers only the write.
         let stamp = OffsetDateTime::now_utc()
             .format(&Rfc3339)
             .unwrap_or_else(|_error| "unknown-time".to_owned());
-        let _written = writeln!(
-            file,
+        let line = format!(
             "{stamp} {:<5} {}: {}",
             record.level(),
             record.target(),
             record.args()
         );
-        let _flushed = file.flush();
+        let mut guard = FILE.lock();
+        if let Some(file) = guard.as_mut() {
+            let _written = writeln!(file, "{line}");
+            let _flushed = file.flush();
+        }
     }
 
     fn flush(&self) {
