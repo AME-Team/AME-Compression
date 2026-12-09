@@ -20,7 +20,11 @@ on:
       - 'scripts/ffmpeg-minimal.sh'
 
 concurrency:
-  group: ffmpeg-minimal-${{ github.ref }}
+  # `github.workflow` is the caller when this file runs through `uses:` (release,
+  # MSIX) and the file's own name for a standalone run. Scoping the group by it
+  # keeps a caller's build from cancelling — or being cancelled by — the push
+  # trigger's build on the same ref.
+  group: ffmpeg-minimal-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
