@@ -89,7 +89,9 @@ npm run tauri build
 
 ### 3. Microsoft Store（MSIX）
 
-Microsoft Storeへ提出するMSIXは、`MSIX`ワークフロー（`.github/workflows/build-msix.yml`）が`tauri build`の成果物から組み立てます。手元で作る場合は、同梱FFmpegを`src-tauri/binaries`へ置いたうえで次のコマンドを実行します。
+Microsoft Storeへの掲載はいったん保留中です。そのため`v*`タグのリリースではMSIXを作らず、必要になったときだけ`MSIX`ワークフローを手動で実行してください。
+
+MSIXは、`MSIX`ワークフロー（`.github/workflows/build-msix.yml`）が`tauri build`の成果物から組み立てます。手元で作る場合は、同梱FFmpegを`src-tauri/binaries`へ置いたうえで次のコマンドを実行します。
 
 ```powershell
 npm run tauri build -- --config src-tauri/tauri.bundle.json
