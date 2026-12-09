@@ -1083,7 +1083,7 @@ mod command_tests {
         app.state::<AppJobs>().start_workers(1);
 
         let payload = receiver
-            .recv_timeout(std::time::Duration::from_secs(5))
+            .recv_timeout(Duration::from_secs(5))
             .expect("the worker reports the job it ran");
         assert!(payload.contains(&format!("\"id\":{id}")));
         assert!(payload.contains("failed"), "{payload}");

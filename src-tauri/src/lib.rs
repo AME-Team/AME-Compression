@@ -9,7 +9,7 @@ pub mod settings;
 
 use std::path::{Path, PathBuf};
 
-use tauri::Manager;
+use tauri::{AppHandle, Manager};
 
 use commands::AppPaths;
 
@@ -100,14 +100,9 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         ])
         .build(tauri::generate_context!())?;
     app.run(|handle, event| {
-        // Closing the window while an encode runs used to leave `ffmpeg.exe`
-        // behind: the shell exits, and the child keeps writing into a file
-        // nobody will ever see finished (#400). Cancel every job first and give
-        // the workers a bounded moment to kill and reap their child, then let
-        // the exit through.
         if let tauri::RunEvent::ExitRequested { api, code, .. } = event {
             // `code` is `Some` only for `AppHandle::exit`, which is the call
-            // below: that one must not be prevented again.
+            // inside `spawn_shutdown`: that one must not be prevented again.
             if code.is_some() {
                 return;
             }
@@ -118,15 +113,23 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
                 return;
             }
             api.prevent_exit();
-            drop(jobs);
-            let handle = handle.clone();
-            std::thread::spawn(move || {
-                if let Some(jobs) = handle.try_state::<jobs::AppJobs>() {
-                    let _drained = jobs.wait_idle(SHUTDOWN_WAIT);
-                }
-                handle.exit(0);
-            });
+            spawn_shutdown(handle.clone());
         }
     });
     Ok(())
+}
+
+/// Waits up to [`SHUTDOWN_WAIT`] for the cancelled encoders to kill and reap
+/// their child, then lets the exit through.
+///
+/// Closing the window while an encode ran used to leave `ffmpeg.exe` behind: the
+/// shell exited and the child kept writing into a file nobody would finish
+/// (#400).
+fn spawn_shutdown(handle: AppHandle) {
+    let _shutdown = std::thread::spawn(move || {
+        if let Some(jobs) = handle.try_state::<jobs::AppJobs>() {
+            let _drained = jobs.wait_idle(SHUTDOWN_WAIT);
+        }
+        handle.exit(0);
+    });
 }
