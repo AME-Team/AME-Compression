@@ -305,11 +305,20 @@ impl FfmpegEncoder {
         let Some(process) = command_from_args(&args) else {
             return JobOutcome::Failed("FFmpeg の起動引数を組み立てられませんでした。".to_owned());
         };
+        log::info!("job {}: ffmpeg {}", job.id.value(), command_line(&args));
         // Armed right before the write: a cancelled or failed MP3 encode must
         // not leave a truncated file under the name the window expected.
         let mut partial = PartialOutput::new(&output);
         partial.arm();
-        match run_encode(process, cancel, &mut |_update: ProgressUpdate| {}) {
+        let result = run_encode(process, cancel, &mut |_update: ProgressUpdate| {});
+        if let Ok(ref outcome) = result {
+            log::info!(
+                "job {}: ffmpeg {}",
+                job.id.value(),
+                exit_label(outcome.exit)
+            );
+        }
+        match result {
             Ok(outcome) => match outcome.exit {
                 EncodeExit::Finished(Some(0)) => {
                     partial.keep();
@@ -415,6 +424,7 @@ impl Encode for FfmpegEncoder {
             let Some(process) = command_from_args(args) else {
                 return Err("FFmpeg の起動引数を組み立てられませんでした。".to_owned());
             };
+            log::info!("job {id}: ffmpeg {}", command_line(args));
             partial.arm();
             let mut sink = |update: ProgressUpdate| {
                 // A container with no duration has no denominator: report
@@ -430,7 +440,11 @@ impl Encode for FfmpegEncoder {
                     });
                 }
             };
-            run_encode(process, cancel, &mut sink).map_err(|error| error.to_string())
+            let result = run_encode(process, cancel, &mut sink);
+            if let Ok(ref outcome) = result {
+                log::info!("job {id}: ffmpeg {}", exit_label(outcome.exit));
+            }
+            result.map_err(|error| error.to_string())
         };
 
         let outcome = if let Some(budget) = plan {
@@ -666,6 +680,7 @@ impl AppJobs {
             |name| name.to_string_lossy().into_owned(),
         );
         let id = self.queue.enqueue_with(label, Arc::new(request)).value();
+        log::info!("job {id} queued: video");
         let _previous = self.kinds.lock().insert(id, "video".to_owned());
         // A parked worker waits `IDLE_POLL` before looking again; waking it
         // here keeps a short job from idling for that long.
@@ -682,6 +697,7 @@ impl AppJobs {
             |name| name.to_string_lossy().into_owned(),
         );
         let id = self.queue.enqueue_with(label, Arc::new(request)).value();
+        log::info!("job {id} queued: audio");
         let _previous = self.kinds.lock().insert(id, "audio".to_owned());
         for worker in self.workers.lock().iter() {
             worker.thread().unpark();
@@ -800,6 +816,27 @@ fn settings_path(appdata: Option<PathBuf>, home: Option<PathBuf>) -> Option<Path
 }
 
 /// The last line of the encoder log that says something, for the failure card.
+/// Renders an argument vector the way it would be typed, for the log.
+///
+/// The log is meant to be attachable to a bug report, so the encoder command is
+/// written verbatim rather than summarised (#402).
+fn command_line(args: &[std::ffi::OsString]) -> String {
+    args.iter()
+        .map(|arg| arg.to_string_lossy())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Renders how the encoder ended, for the log.
+fn exit_label(exit: ame_ffmpeg::EncodeExit) -> String {
+    match exit {
+        ame_ffmpeg::EncodeExit::Finished(Some(code)) => format!("exit {code}"),
+        ame_ffmpeg::EncodeExit::Finished(None) => "exit without a status".to_owned(),
+        ame_ffmpeg::EncodeExit::Cancelled => "cancelled".to_owned(),
+    }
+}
+
+/// Picks the line of an FFmpeg log that explains a failure.
 fn last_meaningful_line(log: &ame_ffmpeg::LogTail) -> String {
     log.joined()
         .lines()
@@ -853,6 +890,13 @@ fn describe(id: ame_jobs::JobId, outcome: &JobOutcome) -> JobFinished {
         JobOutcome::Cancelled => ("cancelled".to_owned(), None),
         JobOutcome::Failed(reason) => ("failed".to_owned(), Some(reason.clone())),
     };
+    log::info!(
+        "job {}: {state}{}",
+        id.value(),
+        message
+            .as_deref()
+            .map_or_else(String::new, |why| format!(" — {why}"))
+    );
     JobFinished {
         id: id.value(),
         state,
