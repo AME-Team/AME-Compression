@@ -1103,7 +1103,7 @@ mod command_tests {
         let app = app_with_jobs();
         let jobs = app.state::<AppJobs>();
         let _first = jobs.enqueue(video_request());
-        let _second = jobs.enqueue(audio_request());
+        let _second = jobs.enqueue_audio(audio_request());
 
         assert_eq!(jobs.shutdown(), 2, "both jobs were still active");
         assert_eq!(jobs.shutdown(), 0, "a second call finds nothing to stop");
