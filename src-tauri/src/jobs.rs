@@ -14,8 +14,8 @@ use std::time::Duration;
 use ame_core::bitrate::BitrateKbps;
 use ame_ffmpeg::encode::command_from_args;
 use ame_ffmpeg::{
-    AudioCommand, AudioOptions, CancelToken, EncodeExit, ProgressUpdate, VideoCommand, VolumeGain,
-    build_audio_filter, parse_volume_gain, run_encode,
+    AudioCommand, AudioOptions, CancelToken, EncodeExit, PartialOutput, ProgressUpdate,
+    VideoCommand, VolumeGain, build_audio_filter, parse_volume_gain, run_encode,
 };
 use ame_jobs::runner::{Encode, Job, ProgressSink, run_next};
 use ame_jobs::{JobOutcome, Queue};
@@ -305,9 +305,14 @@ impl FfmpegEncoder {
         let Some(process) = command_from_args(&args) else {
             return JobOutcome::Failed("FFmpeg の起動引数を組み立てられませんでした。".to_owned());
         };
+        // Armed right before the write: a cancelled or failed MP3 encode must
+        // not leave a truncated file under the name the window expected.
+        let mut partial = PartialOutput::new(&output);
+        partial.arm();
         match run_encode(process, cancel, &mut |_update: ProgressUpdate| {}) {
             Ok(outcome) => match outcome.exit {
                 EncodeExit::Finished(Some(0)) => {
+                    partial.keep();
                     self.record_result(job.id.value(), &output, None);
                     JobOutcome::Completed
                 }
@@ -400,7 +405,9 @@ impl Encode for FfmpegEncoder {
         };
 
         // One closure drives every pass; `base`/`span` put pass 1 in the first
-        // half of the bar and pass 2 in the second.
+        // half of the bar and pass 2 in the second. It arms the partial-output
+        // cleanup for whichever pass actually writes the file.
+        let mut partial = PartialOutput::new(&request.output);
         let mut run = |args: &[std::ffi::OsString],
                        base: f64,
                        span: f64|
@@ -408,6 +415,7 @@ impl Encode for FfmpegEncoder {
             let Some(process) = command_from_args(args) else {
                 return Err("FFmpeg の起動引数を組み立てられませんでした。".to_owned());
             };
+            partial.arm();
             let mut sink = |update: ProgressUpdate| {
                 // A container with no duration has no denominator: report
                 // nothing rather than a fraction the UI cannot justify.
@@ -460,6 +468,7 @@ impl Encode for FfmpegEncoder {
 
         match outcome.exit {
             EncodeExit::Finished(Some(0)) => {
+                partial.keep();
                 self.record_result(id, &request.output, plan.map(|budget| budget.target_bytes));
                 JobOutcome::Completed
             }
