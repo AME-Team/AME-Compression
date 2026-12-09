@@ -99,24 +99,28 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             settings::settings_save
         ])
         .build(tauri::generate_context!())?;
-    app.run(|handle, event| {
-        if let tauri::RunEvent::ExitRequested { api, code, .. } = event {
-            // `code` is `Some` only for `AppHandle::exit`, which is the call
-            // inside `spawn_shutdown`: that one must not be prevented again.
-            if code.is_some() {
-                return;
-            }
-            let Some(jobs) = handle.try_state::<jobs::AppJobs>() else {
-                return;
-            };
-            if jobs.shutdown() == 0 {
-                return;
-            }
-            api.prevent_exit();
-            spawn_shutdown(handle.clone());
-        }
-    });
+    app.run(on_run_event);
     Ok(())
+}
+
+/// Stops running encoders before the shell exits.
+fn on_run_event(handle: &AppHandle, event: tauri::RunEvent) {
+    let tauri::RunEvent::ExitRequested { api, code, .. } = event else {
+        return;
+    };
+    // `code` is `Some` only for `AppHandle::exit`, which is the call inside
+    // `spawn_shutdown`: that one must not be prevented again.
+    if code.is_some() {
+        return;
+    }
+    let Some(jobs) = handle.try_state::<jobs::AppJobs>() else {
+        return;
+    };
+    if jobs.shutdown() == 0 {
+        return;
+    }
+    api.prevent_exit();
+    spawn_shutdown(handle.clone());
 }
 
 /// Waits up to [`SHUTDOWN_WAIT`] for the cancelled encoders to kill and reap
