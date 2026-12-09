@@ -106,11 +106,16 @@ mod tests {
     fn keeping_the_file_disarms_the_cleanup() {
         let path = temp_path("kept");
         std::fs::write(&path, b"finished").expect("the fixture is writable");
-        let mut guard = PartialOutput::new(&path);
-        guard.arm();
-        assert_eq!(guard.path(), path.as_path(), "the guard names its file");
+        // The cleanup runs in `Drop`, so the guard has to leave scope before the
+        // file is checked: asserting while it is alive would pass even if
+        // `keep` did nothing.
+        {
+            let mut guard = PartialOutput::new(&path);
+            guard.arm();
+            assert_eq!(guard.path(), path.as_path(), "the guard names its file");
 
-        guard.keep();
+            guard.keep();
+        }
 
         assert!(path.exists(), "a completed encode keeps its output");
         let _removed = std::fs::remove_file(&path);
