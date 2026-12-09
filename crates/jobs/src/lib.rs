@@ -325,6 +325,28 @@ impl Queue {
         self.lock().max_concurrent = max_concurrent.max(1);
     }
 
+    /// Cancels every job that has not finished yet.
+    ///
+    /// The app calls this on shutdown. A worker holding an `FFmpeg` process only
+    /// stops it when its token trips, so exiting without this leaves the child
+    /// running with no parent left to reap it (#400). Returns how many jobs were
+    /// active, which is what the caller needs to decide whether it has to wait
+    /// for the workers before letting the process go.
+    pub fn cancel_active(&self) -> usize {
+        // Collect first, then cancel: `cancel` takes the same lock this would
+        // hold while iterating.
+        let active: Vec<JobId> = self
+            .snapshots()
+            .into_iter()
+            .filter(|job| job.state.is_active())
+            .map(|job| job.id)
+            .collect();
+        for id in &active {
+            let _cancelled = self.cancel(*id);
+        }
+        active.len()
+    }
+
     /// How many jobs are running right now.
     #[must_use]
     pub fn running(&self) -> usize {
@@ -653,6 +675,42 @@ mod tests {
         assert!(queue.cancel(third));
         assert_eq!(queue.waiting(), 0, "a cancelled job leaves the line");
         assert!(queue.claim().is_none());
+    }
+
+    #[test]
+    fn cancelling_every_active_job_leaves_the_finished_ones_alone() {
+        let queue = Queue::new(2, 8);
+        let done = queue.enqueue("done.mp4");
+        let running = queue.enqueue("running.mp4");
+        let waiting = queue.enqueue("waiting.mp4");
+        let lease = queue.claim().expect("a slot is free");
+        assert_eq!(lease.id(), done);
+        assert!(lease.complete(JobOutcome::Completed));
+        let held = queue.claim().expect("the second slot is free");
+        assert_eq!(held.id(), running);
+
+        let cancelled = queue.cancel_active();
+
+        assert_eq!(cancelled, 2, "the running and the queued job were active");
+        assert!(held.cancel_requested(), "the running job's token tripped");
+        assert_eq!(
+            queue.snapshot(waiting).map(|job| job.state),
+            Some(JobState::Cancelled)
+        );
+        assert_eq!(
+            queue.snapshot(done).map(|job| job.state),
+            Some(JobState::Completed),
+            "a finished job keeps its result"
+        );
+        assert_eq!(queue.running(), 1, "the worker still owns its slot");
+        assert_eq!(queue.waiting(), 0, "the queued job left the line");
+    }
+
+    #[test]
+    fn a_queue_with_nothing_running_has_nothing_to_cancel() {
+        let queue = queue();
+
+        assert_eq!(queue.cancel_active(), 0);
     }
 
     #[test]

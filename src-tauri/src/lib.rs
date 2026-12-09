@@ -13,6 +13,13 @@ use tauri::Manager;
 
 use commands::AppPaths;
 
+/// How long the shell waits for its encoders to stop before it exits anyway.
+///
+/// Cancelling trips the worker's token, and the encoder kills and reaps the
+/// child within a poll interval (50 ms), so this is only a guard against a
+/// wedged process — not a normal wait.
+const SHUTDOWN_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
+
 /// Directory the Python sidecar is started from.
 ///
 /// Debug builds run from the repository root (that is where `backend/` lives).
@@ -92,6 +99,34 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             settings::settings_save
         ])
         .build(tauri::generate_context!())?;
-    app.run(|_handle, _event| {});
+    app.run(|handle, event| {
+        // Closing the window while an encode runs used to leave `ffmpeg.exe`
+        // behind: the shell exits, and the child keeps writing into a file
+        // nobody will ever see finished (#400). Cancel every job first and give
+        // the workers a bounded moment to kill and reap their child, then let
+        // the exit through.
+        if let tauri::RunEvent::ExitRequested { api, code, .. } = event {
+            // `code` is `Some` only for `AppHandle::exit`, which is the call
+            // below: that one must not be prevented again.
+            if code.is_some() {
+                return;
+            }
+            let Some(jobs) = handle.try_state::<jobs::AppJobs>() else {
+                return;
+            };
+            if jobs.shutdown() == 0 {
+                return;
+            }
+            api.prevent_exit();
+            drop(jobs);
+            let handle = handle.clone();
+            std::thread::spawn(move || {
+                if let Some(jobs) = handle.try_state::<jobs::AppJobs>() {
+                    let _drained = jobs.wait_idle(SHUTDOWN_WAIT);
+                }
+                handle.exit(0);
+            });
+        }
+    });
     Ok(())
 }

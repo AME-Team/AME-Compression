@@ -28,6 +28,9 @@ const COMPRESSION_MODE_TARGET_SIZE: &str = "target_size";
 /// How long an idle worker waits before looking for work again.
 const IDLE_POLL: Duration = Duration::from_millis(100);
 
+/// How often the shutdown wait re-checks whether a worker still encodes.
+const SHUTDOWN_STEP: Duration = Duration::from_millis(20);
+
 /// One video encode as the frontend describes it.
 #[derive(Debug, Clone, Deserialize)]
 pub struct VideoJobRequest {
@@ -682,6 +685,32 @@ impl AppJobs {
         self.queue.cancel(ame_jobs::JobId::from_value(id))
     }
 
+    /// Cancels every job that has not finished, for an app shutdown.
+    ///
+    /// Returns how many jobs were active: a non-zero count means a worker may
+    /// still be holding an `FFmpeg` child, so the caller waits with
+    /// [`AppJobs::wait_idle`] before letting the process exit. Exiting without
+    /// this leaves the encoder running with no parent to reap it (#400).
+    pub fn shutdown(&self) -> usize {
+        self.queue.cancel_active()
+    }
+
+    /// Waits until no worker is encoding, or `limit` elapses.
+    ///
+    /// Returns `true` when the queue drained in time. The wait is a park rather
+    /// than a sleep because the workspace lints forbid `std::thread::sleep`.
+    #[must_use]
+    pub fn wait_idle(&self, limit: Duration) -> bool {
+        let started = std::time::Instant::now();
+        while self.queue.running() > 0 {
+            if started.elapsed() >= limit {
+                return false;
+            }
+            thread::park_timeout(SHUTDOWN_STEP);
+        }
+        true
+    }
+
     /// Returns every job the history still holds, ready for the window.
     #[must_use]
     pub fn snapshots(&self) -> Vec<JobView> {
@@ -896,6 +925,7 @@ pub fn list_jobs(state: State<'_, AppJobs>) -> Result<Vec<JobView>, String> {
 mod command_tests {
     use std::path::PathBuf;
     use std::sync::Arc;
+    use std::time::Duration;
 
     use tauri::test::{MockRuntime, mock_builder, mock_context, noop_assets};
     use tauri::{App, Listener, Manager, State};
@@ -1066,6 +1096,37 @@ mod command_tests {
 
         assert!(!app.state::<AppJobs>().cancel(4_242));
         assert_eq!(cancel_job(app.state::<AppJobs>(), 4_242), Ok(false));
+    }
+
+    #[test]
+    fn shutdown_cancels_every_unfinished_job() {
+        let app = app_with_jobs();
+        let jobs = app.state::<AppJobs>();
+        let _first = jobs.enqueue(video_request());
+        let _second = jobs.enqueue(audio_request());
+
+        assert_eq!(jobs.shutdown(), 2, "both jobs were still active");
+        assert_eq!(jobs.shutdown(), 0, "a second call finds nothing to stop");
+    }
+
+    #[test]
+    fn waiting_for_idle_returns_once_the_last_slot_is_free() {
+        let app = app_with_jobs();
+        let jobs = app.state::<AppJobs>();
+        let _id = jobs.enqueue(video_request());
+        // Hold the only slot the way a worker does while `FFmpeg` runs.
+        let lease = jobs.queue.claim().expect("the slot is free");
+
+        assert!(
+            !jobs.wait_idle(Duration::from_millis(50)),
+            "a held slot must time the wait out"
+        );
+
+        assert!(lease.complete(ame_jobs::JobOutcome::Completed));
+        assert!(
+            jobs.wait_idle(Duration::from_millis(50)),
+            "the wait ends when the worker hands the slot back"
+        );
     }
 
     #[test]
