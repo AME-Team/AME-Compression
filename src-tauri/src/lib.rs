@@ -157,6 +157,10 @@ fn spawn_shutdown(handle: AppHandle) {
         // of a sleep because the gate bans `thread::sleep`.
         std::thread::park_timeout(FORCE_EXIT_AFTER);
         log::warn!("shutdown: event loop did not exit, terminating the process");
+        #[expect(
+            clippy::exit,
+            reason = "a window-less process left in Task Manager is the bug this guards against (#402)"
+        )]
         std::process::exit(0);
     });
 }

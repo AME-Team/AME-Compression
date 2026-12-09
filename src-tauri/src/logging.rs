@@ -5,15 +5,14 @@
 //! Lines go to `%LOCALAPPDATA%\AmeCompression\logs\app-<date>.log`, one file per
 //! day, keeping a week.
 
-use std::ffi::OsStr;
 use std::fs::{self, File, OpenOptions};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard};
 
 use log::{Level, LevelFilter, Log, Metadata, Record};
+use parking_lot::Mutex;
+use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
-use time::{OffsetDateTime, UtcOffset};
 
 /// Daily files kept before the oldest is removed.
 const KEEP_FILES: usize = 7;
@@ -21,13 +20,12 @@ const KEEP_FILES: usize = 7;
 /// File handle of the day's log; `None` until [`init`] succeeds.
 static FILE: Mutex<Option<File>> = Mutex::new(None);
 
-/// Path of the day's log, for the startup line.
-static PATH: Mutex<Option<PathBuf>> = Mutex::new(None);
-
 /// The sink handed to [`log::set_logger`].
-struct Sink;
-
 static SINK: Sink = Sink;
+
+/// Receives records from the `log` facade and writes them to [`FILE`].
+#[derive(Debug)]
+struct Sink;
 
 /// Starts logging and returns the file being written.
 ///
@@ -46,8 +44,7 @@ pub fn init() -> Option<PathBuf> {
         .append(true)
         .open(&path)
         .ok()?;
-    *lock(&FILE)? = Some(file);
-    *lock(&PATH)? = Some(path.clone());
+    *FILE.lock() = Some(file);
     log::set_logger(&SINK).ok()?;
     log::set_max_level(LevelFilter::Info);
     Some(path)
@@ -61,10 +58,12 @@ fn log_dir() -> Option<PathBuf> {
     Some(base.join("AmeCompression").join("logs"))
 }
 
-/// Today's date in the local timezone, as `YYYY-MM-DD`.
+/// Today's date as `YYYY-MM-DD`.
+///
+/// UTC is used so that a daylight-saving change cannot make two days share a
+/// file name or skip one.
 fn today() -> String {
-    let now = OffsetDateTime::now_local()
-        .unwrap_or_else(|_error| OffsetDateTime::now_utc().to_offset(UtcOffset::UTC));
+    let now = OffsetDateTime::now_utc();
     format!(
         "{:04}-{:02}-{:02}",
         now.year(),
@@ -78,23 +77,22 @@ fn prune(dir: &Path) {
     let Ok(entries) = fs::read_dir(dir) else {
         return;
     };
-    let mut names: Vec<String> = entries
+    let mut logs: Vec<PathBuf> = entries
         .flatten()
-        .filter_map(|entry| entry.file_name().into_string().ok())
-        .filter(|name| {
-            name.starts_with("app-") && Path::new(name).extension() == Some(OsStr::new("log"))
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.file_name()
+                .is_some_and(|name| name.to_string_lossy().starts_with("app-"))
+                && path
+                    .extension()
+                    .is_some_and(|extension| extension.eq_ignore_ascii_case("log"))
         })
         .collect();
-    names.sort_unstable();
-    let excess = names.len().saturating_sub(KEEP_FILES);
-    for name in names.into_iter().take(excess) {
-        let _removed = fs::remove_file(dir.join(name));
+    logs.sort_unstable();
+    let excess = logs.len().saturating_sub(KEEP_FILES);
+    for path in logs.into_iter().take(excess) {
+        let _removed = fs::remove_file(path);
     }
-}
-
-/// Locks a static, treating poisoning as "logging is off".
-fn lock<T>(mutex: &Mutex<T>) -> Option<MutexGuard<'_, T>> {
-    mutex.lock().ok()
 }
 
 impl Log for Sink {
@@ -106,9 +104,7 @@ impl Log for Sink {
         if !self.enabled(record.metadata()) {
             return;
         }
-        let Some(mut guard) = lock(&FILE) else {
-            return;
-        };
+        let mut guard = FILE.lock();
         let Some(file) = guard.as_mut() else {
             return;
         };
@@ -126,9 +122,8 @@ impl Log for Sink {
     }
 
     fn flush(&self) {
-        if let Some(mut guard) = lock(&FILE)
-            && let Some(file) = guard.as_mut()
-        {
+        let mut guard = FILE.lock();
+        if let Some(file) = guard.as_mut() {
             let _flushed = file.flush();
         }
     }
@@ -151,6 +146,7 @@ mod tests {
         dir
     }
 
+    /// Keeps the newest week of daily files and leaves everything else alone.
     #[test]
     fn pruning_keeps_the_newest_week() {
         let dir = temp_dir("prune");

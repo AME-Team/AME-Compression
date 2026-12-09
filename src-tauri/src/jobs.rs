@@ -828,15 +828,15 @@ fn command_line(args: &[std::ffi::OsString]) -> String {
 }
 
 /// Renders how the encoder ended, for the log.
-fn exit_label(exit: ame_ffmpeg::EncodeExit) -> String {
+fn exit_label(exit: EncodeExit) -> String {
     match exit {
-        ame_ffmpeg::EncodeExit::Finished(Some(code)) => format!("exit {code}"),
-        ame_ffmpeg::EncodeExit::Finished(None) => "exit without a status".to_owned(),
-        ame_ffmpeg::EncodeExit::Cancelled => "cancelled".to_owned(),
+        EncodeExit::Finished(Some(code)) => format!("exit {code}"),
+        EncodeExit::Finished(None) => "exit without a status".to_owned(),
+        EncodeExit::Cancelled => "cancelled".to_owned(),
     }
 }
 
-/// Picks the line of an FFmpeg log that explains a failure.
+/// Picks the line of an `FFmpeg` log that explains a failure.
 fn last_meaningful_line(log: &ame_ffmpeg::LogTail) -> String {
     log.joined()
         .lines()
