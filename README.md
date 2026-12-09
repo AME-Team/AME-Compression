@@ -48,6 +48,14 @@ npm run tauri build -- --config src-tauri/tauri.bundle.json
 
 このディレクトリが空のままバンドル設定を渡すと、`resource path binaries\ffprobe.exe doesn't exist` でビルドが止まります（`tauri.bundle.json` がFFmpegをresourceとして同梱するため）。`src-tauri/binaries/` はリポジトリに含めず、コミットもしないでください。
 
+## 🪵 ログ
+
+`%LOCALAPPDATA%\AmeCompression\logs\app-YYYY-MM-DD.log` に、起動・終了・ジョブの状態・同梱FFmpegの引数と終了コードを書き出します。日付ごとに1ファイルで、7日分を過ぎたものは起動時に削除します。
+
+- 書き出すのはローカルのみで、外部へ送信しません
+- ファイルパスは切り分けに必要なので**そのまま**記録します（ユーザー名を含むことがあります）。共有するときは注意してください
+- 不具合報告では、このファイルを1つ添付してもらえれば状況が追えます
+
 ## 📄 ドキュメント
 
 - [移行の作業量レポート](documents/rust-migration-report.md) - Electron + FlaskからTauri 2 + Rustへの移行の実測記録（スナップショット）。

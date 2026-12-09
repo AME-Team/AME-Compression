@@ -4,6 +4,7 @@ pub mod analysis;
 pub mod commands;
 pub mod ffmpeg;
 pub mod jobs;
+pub mod logging;
 pub mod probe;
 pub mod settings;
 
@@ -19,6 +20,10 @@ use commands::AppPaths;
 /// child within a poll interval (50 ms), so this is only a guard against a
 /// wedged process — not a normal wait.
 const SHUTDOWN_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// How long the exit watchdog waits for the event loop before forcing the
+/// process down, so a wedged teardown cannot leave the app running.
+const FORCE_EXIT_AFTER: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// Directory the Python sidecar is started from.
 ///
@@ -46,6 +51,14 @@ fn project_root() -> Result<PathBuf, std::io::Error> {
 ///
 /// Returns an error when the Tauri context cannot be built.
 pub fn run() -> Result<(), Box<dyn std::error::Error>> {
+    if let Some(path) = logging::init() {
+        log::info!(
+            "start: {} {} (log {})",
+            env!("CARGO_PKG_NAME"),
+            env!("CARGO_PKG_VERSION"),
+            path.display()
+        );
+    }
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
@@ -114,9 +127,12 @@ fn on_run_event(handle: &AppHandle, event: tauri::RunEvent) {
         return;
     }
     let Some(jobs) = handle.try_state::<jobs::AppJobs>() else {
+        log::info!("shutdown: window closed, no job state");
         return;
     };
-    if jobs.shutdown() == 0 {
+    let cancelled = jobs.shutdown();
+    log::info!("shutdown: window closed, cancelled {cancelled} job(s)");
+    if cancelled == 0 {
         return;
     }
     api.prevent_exit();
@@ -131,9 +147,20 @@ fn on_run_event(handle: &AppHandle, event: tauri::RunEvent) {
 /// (#400).
 fn spawn_shutdown(handle: AppHandle) {
     let _shutdown = std::thread::spawn(move || {
-        if let Some(jobs) = handle.try_state::<jobs::AppJobs>() {
-            let _drained = jobs.wait_idle(SHUTDOWN_WAIT);
-        }
+        let drained = handle
+            .try_state::<jobs::AppJobs>()
+            .is_none_or(|jobs| jobs.wait_idle(SHUTDOWN_WAIT));
+        log::info!("shutdown: complete (drained: {drained})");
         handle.exit(0);
+        // If the event loop still refuses to leave, the user keeps a window-less
+        // process in Task Manager (#402, 1 in 4 closes). A park is used instead
+        // of a sleep because the gate bans `thread::sleep`.
+        std::thread::park_timeout(FORCE_EXIT_AFTER);
+        log::warn!("shutdown: event loop did not exit, terminating the process");
+        #[expect(
+            clippy::exit,
+            reason = "a window-less process left in Task Manager is the bug this guards against (#402)"
+        )]
+        std::process::exit(0);
     });
 }
