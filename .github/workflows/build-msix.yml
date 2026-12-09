@@ -6,16 +6,18 @@
 # パッケージと、実機検証用に自己署名したコピーの両方を artifact に残します。
 #
 # Triggers:
-#   - `v*` タグ（リリース）
 #   - 手動実行
 #   - このパッケージ周辺を触る pull request（ゲートを PR 時点で回す）
+#
+# `v*` タグでは起動しません。Microsoft Store への掲載は保留中のため、タグ
+# リリースは NSIS / MSI だけを作ります（`release.yml`）。タグで起動していた
+# ころは `ffmpeg-minimal.yml` の concurrency グループを release と取り合い、
+# どちらかが必ず cancelled になっていました。
 # =============================================================================
 
 name: MSIX
 
 on:
-  push:
-    tags: ['v*']
   pull_request:
     paths:
       - 'packaging/msix/**'

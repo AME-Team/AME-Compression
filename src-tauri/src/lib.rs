@@ -9,9 +9,16 @@ pub mod settings;
 
 use std::path::{Path, PathBuf};
 
-use tauri::Manager;
+use tauri::{AppHandle, Manager};
 
 use commands::AppPaths;
+
+/// How long the shell waits for its encoders to stop before it exits anyway.
+///
+/// Cancelling trips the worker's token, and the encoder kills and reaps the
+/// child within a poll interval (50 ms), so this is only a guard against a
+/// wedged process — not a normal wait.
+const SHUTDOWN_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
 
 /// Directory the Python sidecar is started from.
 ///
@@ -92,6 +99,41 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             settings::settings_save
         ])
         .build(tauri::generate_context!())?;
-    app.run(|_handle, _event| {});
+    app.run(on_run_event);
     Ok(())
+}
+
+/// Stops running encoders before the shell exits.
+fn on_run_event(handle: &AppHandle, event: tauri::RunEvent) {
+    let tauri::RunEvent::ExitRequested { api, code, .. } = event else {
+        return;
+    };
+    // `code` is `Some` only for `AppHandle::exit`, which is the call inside
+    // `spawn_shutdown`: that one must not be prevented again.
+    if code.is_some() {
+        return;
+    }
+    let Some(jobs) = handle.try_state::<jobs::AppJobs>() else {
+        return;
+    };
+    if jobs.shutdown() == 0 {
+        return;
+    }
+    api.prevent_exit();
+    spawn_shutdown(handle.clone());
+}
+
+/// Waits up to [`SHUTDOWN_WAIT`] for the cancelled encoders to kill and reap
+/// their child, then lets the exit through.
+///
+/// Closing the window while an encode ran used to leave `ffmpeg.exe` behind: the
+/// shell exited and the child kept writing into a file nobody would finish
+/// (#400).
+fn spawn_shutdown(handle: AppHandle) {
+    let _shutdown = std::thread::spawn(move || {
+        if let Some(jobs) = handle.try_state::<jobs::AppJobs>() {
+            let _drained = jobs.wait_idle(SHUTDOWN_WAIT);
+        }
+        handle.exit(0);
+    });
 }
