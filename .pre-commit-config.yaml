@@ -15,8 +15,6 @@
 # workflow (`.github/workflows/lint.yml`) runs `pre-commit run --all-files`
 # so that local and CI behavior are ALWAYS identical.
 #
-# AI review lives in the review workflows and the AME review system; the
-# pre-commit hooks that needed that Python package were removed with it.
 # =============================================================================
 
 default_stages: [pre-commit, pre-merge-commit]

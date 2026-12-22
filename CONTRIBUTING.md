@@ -98,36 +98,13 @@ git push -u origin feature/your-feature-name
 
 ## AI コードレビュー（AME AI Review System）
 
-このプロジェクトでは、静的解析とAIレビューを組み合わせた二重ゲート（Dual-Gate）方式を採用しています。
+AI レビューは常駐サーバ（`AME-Team/AME-AI-Review-System` v1.0）が実行します。リポジトリ側に設定・workflow・スキルは置きません。
 
-### Gate 1: pre-commit（ローカル）
-
-`git commit` 時にローカルでAIレビューが走ります。前段の静的解析（clippy / eslint / tscなど）を全てpassした場合のみAIレビューが実行されます。
-
-- 指摘がある場合はコミットをブロックし、`CRITICAL` / `HIGH` / `MIDDLE` / `LOW` の重大度で指摘を表示します。
-- `LOW` のみの指摘が2回連続した場合は無限ループ回避のためコミットが通ります。
-- `SKIP=ai-precommit-review` による迂回は禁止されています（`ai-skip-guard` フックがブロック）。緊急時は `sudo` またはroot所有のバイパストークンのみ許可されます。
-- エンジン（opencode / claude / antigravity）とモデルは `.ame-review/config.json` で設定できます。個人設定はGit管理対象外の `.ame-review/config.user.json` で上書きできます。
-
-### Gate 2: PR レビュー（CI）
-
-PRコメントでスラッシュコマンドを入力するとCI上でAIレビューが実行されます。
-
-```text
-/request-review     # PR 全体をレビュー（/review も可）
-```
-
-- PRコメントの返信（`@ame-ai-reviewer 修正しました`）で、そのスレッドだけに自動で追加指摘またはLGTMが返答されます（1返信 = 1 LGTM）。
-- LGTMが届いたスレッドはResolveしてください。全スレッドResolve後に再度 `/request-review` で再レビューを依頼できます。
-- 静的解析エラーが1件でもある場合はCircuit BreakerによりAIレビューがスキップされます。先に静的解析エラーを解消してください。
-- レビューエンジン・モデル・思考量はGitHubリポジトリの **Variables**（`REVIEW_ENGINE` / `REVIEW_MODEL` / `REPLY_MODEL` / `REVIEW_THINKING`）で設定します。認証情報は **Secrets**（`OPENCODE_AUTH_B64` 等）にBase64で登録します。
-
-### 参照バージョン（移動タグとローカル固定）
-
-- ラッパ2件（`review_command.yml` / `review_reply.yml`）はhub（`AME-Team/AME-AI-Review-System`）の移動メジャータグ `v0` を参照します。リリースごとにタグが付け替えられるため、配布先での更新作業は不要です。
-- タグの付け替えはhubの `release.yml` がアセット添付の成功後に行います。不変性が必要な場合は `ame-ai-reviewer init --ref v0.2.21` のようにリリースタグへ固定します（その場合は手作業の更新が必要になります）。
-- Gate 1のwheelは `pyproject.toml` / `uv.lock` に固定します（現在v0.2.21）。CI（Gate 2）は移動タグを参照するため、更新直後はローカルとCIで版がずれ得ます。
-- 追随は `ame-ai-reviewer sync` で行います（`sync --check` は差分確認のみ、差分ありexit 1 / 判定不能exit 2）。
+- PR 作成時（draft を除く）に自動でレビューが投稿されます。
+- 再レビューは PR コメントに `/request-review`（`/review` も可）を投稿します。
+- 指摘スレッドへの返信には `@ame-ai-reviewer-server` を付けると、AI が最新の diff を確認して LGTM または追加指摘を返します。
+- LGTM が届いたスレッドは Resolve してください。全スレッド Resolve 後に再度 `/request-review` で再レビューを依頼できます。
+- 旧 pre-commit の AI レビューフック（Gate 1）と CI ラッパ（`review_command.yml` / `review_reply.yml`）は撤去済みです。静的解析（pre-commit / CI）は従来どおりリポジトリ側で実行します。
 
 ## コーディング規約 (Coding Conventions)
 
