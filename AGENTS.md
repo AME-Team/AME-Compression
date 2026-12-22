@@ -212,12 +212,12 @@ cargo mutants --in-diff <(git diff origin/main...HEAD)
 
 ### 5.4 AI コードレビュー（AME AI Review System）
 
-AI レビューは常駐サーバ（`AME-Team/AME-AI-Review-System` v1.0）が実行します。リポジトリ側に設定・workflow・スキルは置きません。
+AIレビューは常駐サーバ（`AME-Team/AME-AI-Review-System` v1.0）が実行します。リポジトリ側に設定・workflow・スキルは置きません。
 
-- **自動レビュー:** PR 作成時（draft を除く）にレビューが投稿されます。
-- **再レビュー:** PR コメントで `/request-review`（`/review` も可）を投稿します。
-- **返信サイクル:** 指摘スレッドに `@ame-ai-reviewer-server 修正しました` と返信すると、そのスレッドのみ再評価され LGTM または追加指摘が返ります。LGTM 後は Resolve し、全スレッド Resolve 後に再レビューを依頼します。
-- **静的解析:** pre-commit と CI の静的解析は従来どおりリポジトリ側で実行します（旧 Gate 1 の AI レビューフックは撤去済み）。
+- **自動レビュー:** PR作成時（draftを除く）にレビューが投稿されます。
+- **再レビュー:** PRコメントで `/request-review`（`/review` も可）を投稿します。
+- **返信サイクル:** 指摘スレッドに `@ame-ai-reviewer-server 修正しました` と返信すると、そのスレッドのみ再評価されLGTMまたは追加指摘が返ります。LGTM後はResolveし、全スレッドResolve後に再レビューを依頼します。
+- **静的解析:** pre-commitとCIの静的解析は従来どおりリポジトリ側で実行します（旧Gate 1のAIレビューフックは撤去済み）。
 
 ---
 

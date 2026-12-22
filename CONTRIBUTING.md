@@ -98,13 +98,13 @@ git push -u origin feature/your-feature-name
 
 ## AI コードレビュー（AME AI Review System）
 
-AI レビューは常駐サーバ（`AME-Team/AME-AI-Review-System` v1.0）が実行します。リポジトリ側に設定・workflow・スキルは置きません。
+AIレビューは常駐サーバ（`AME-Team/AME-AI-Review-System` v1.0）が実行します。リポジトリ側に設定・workflow・スキルは置きません。
 
-- PR 作成時（draft を除く）に自動でレビューが投稿されます。
-- 再レビューは PR コメントに `/request-review`（`/review` も可）を投稿します。
-- 指摘スレッドへの返信には `@ame-ai-reviewer-server` を付けると、AI が最新の diff を確認して LGTM または追加指摘を返します。
-- LGTM が届いたスレッドは Resolve してください。全スレッド Resolve 後に再度 `/request-review` で再レビューを依頼できます。
-- 旧 pre-commit の AI レビューフック（Gate 1）と CI ラッパ（`review_command.yml` / `review_reply.yml`）は撤去済みです。静的解析（pre-commit / CI）は従来どおりリポジトリ側で実行します。
+- PR作成時（draftを除く）に自動でレビューが投稿されます。
+- 再レビューはPRコメントに `/request-review`（`/review` も可）を投稿します。
+- 指摘スレッドへの返信には `@ame-ai-reviewer-server` を付けると、AIが最新のdiffを確認してLGTMまたは追加指摘を返します。
+- LGTMが届いたスレッドはResolveしてください。全スレッドResolve後に再度 `/request-review` で再レビューを依頼できます。
+- 旧pre-commitのAIレビューフック（Gate 1）とCIラッパ（`review_command.yml` / `review_reply.yml`）は撤去済みです。静的解析（pre-commit / CI）は従来どおりリポジトリ側で実行します。
 
 ## コーディング規約 (Coding Conventions)
 
