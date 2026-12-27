@@ -21,12 +21,12 @@ type-complexity-threshold = 200
 # FFmpeg may only be spawned through the `ame-ffmpeg` wrapper; everything else
 # goes through Tauri's process helpers.
 disallowed-methods = [
-    { path = "std::process::Command::new", reason = "FFmpeg is spawned only by ame-ffmpeg; use that crate's process wrapper" },
-    { path = "std::env::set_var", reason = "mutating the process environment is not thread-safe" },
-    { path = "std::env::remove_var", reason = "mutating the process environment is not thread-safe" },
-    { path = "std::thread::sleep", reason = "sleeping blocks an async runtime worker; use tokio::time::sleep" },
+  { path = "std::process::Command::new", reason = "FFmpeg is spawned only by ame-ffmpeg; use that crate's process wrapper" },
+  { path = "std::env::set_var", reason = "mutating the process environment is not thread-safe" },
+  { path = "std::env::remove_var", reason = "mutating the process environment is not thread-safe" },
+  { path = "std::thread::sleep", reason = "sleeping blocks an async runtime worker; use tokio::time::sleep" },
 ]
 
 disallowed-types = [
-    { path = "std::sync::Mutex", reason = "use tokio::sync::Mutex or parking_lot::Mutex so the choice is explicit" },
+  { path = "std::sync::Mutex", reason = "use tokio::sync::Mutex or parking_lot::Mutex so the choice is explicit" },
 ]

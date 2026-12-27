@@ -941,7 +941,7 @@ const MediaView = React.forwardRef<MediaViewHandle, MediaViewProps>(({ onStateCh
                     onClick={() => {
                       removeFile(index)
                     }}
-                    aria-label={`${t('file.remove')}: ${filePath.split(/[\\/]/).pop()}`}
+                    aria-label={`${t('file.remove')}: ${filePath.split(/[\\/]/).pop() ?? filePath}`}
                   >
                     <X size={14} />
                   </button>

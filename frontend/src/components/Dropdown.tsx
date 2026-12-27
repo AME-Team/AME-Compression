@@ -25,7 +25,7 @@ const Dropdown: React.FC<DropdownProps> = ({
   id,
   value,
   onChange,
-  options = [],
+  options,
   disabled,
   ariaLabel,
   editable = false,

@@ -1,0 +1,11 @@
+include = ["**/*.toml"]
+exclude = [
+  ".venv/**",
+  "node_modules/**",
+  "frontend/node_modules/**",
+  "target/**",
+  "dist/**",
+  "build/**",
+  "Cargo.lock",
+  "uv.lock",
+]

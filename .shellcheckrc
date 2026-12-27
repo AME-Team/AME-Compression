@@ -19,6 +19,3 @@ disable=SC1090,SC1091
 shell=bash
 
 external-sources=true
-
-# GCC-style output for clear file:line:col references
-format=gcc

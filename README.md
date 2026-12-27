@@ -119,7 +119,8 @@ npm --prefix frontend run typecheck
 npm --prefix frontend run lint:strict
 npm --prefix frontend run test
 
-# 静的解析（CI と同じ一括実行）
+# 静的解析（CI と同じ一括実行。全拡張子・フォーマット・依存監査）
+uv sync --locked --group dev
 pre-commit run --all-files
 ```
 

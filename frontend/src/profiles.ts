@@ -75,11 +75,19 @@ export const DEFAULT_SETTINGS: Omit<MediaProfile, 'name'> = {
   outputContainer: DEFAULT_OUTPUT_CONTAINER,
 }
 
+function isMediaProfile(value: unknown): value is MediaProfile {
+  return typeof value === 'object' && value !== null
+}
+
 export function loadProfiles(): MediaProfile[] {
   try {
     const raw = localStorage.getItem(PROFILE_STORAGE_KEY)
-    const parsed = raw ? JSON.parse(raw) : []
-    return Array.isArray(parsed) ? parsed : []
+    const parsed: unknown = raw ? JSON.parse(raw) : []
+    if (!Array.isArray(parsed)) {
+      return []
+    }
+    const items: readonly unknown[] = parsed
+    return items.filter(isMediaProfile)
   } catch {
     return []
   }

@@ -1,0 +1,119 @@
+{
+  "description": "Every file extension used in this repository mapped to the pre-commit hooks that analyse it.",
+  "extensions": {
+    ".rs": [
+      "prohibit-suppression-comments",
+      "text-policy",
+      "rust-fmt",
+      "rust-clippy",
+      "rust-doc",
+      "codespell"
+    ],
+    ".ts": [
+      "prohibit-suppression-comments",
+      "text-policy",
+      "frontend-tsc",
+      "frontend-eslint",
+      "frontend-prettier",
+      "frontend-test",
+      "codespell"
+    ],
+    ".tsx": [
+      "prohibit-suppression-comments",
+      "text-policy",
+      "frontend-tsc",
+      "frontend-eslint",
+      "frontend-prettier",
+      "frontend-test",
+      "codespell"
+    ],
+    ".js": [
+      "prohibit-suppression-comments",
+      "text-policy",
+      "frontend-eslint",
+      "frontend-prettier",
+      "codespell"
+    ],
+    ".css": [
+      "prohibit-suppression-comments",
+      "text-policy",
+      "frontend-prettier",
+      "frontend-stylelint",
+      "codespell"
+    ],
+    ".html": ["prohibit-suppression-comments", "text-policy", "frontend-prettier", "codespell"],
+    ".py": [
+      "prohibit-suppression-comments",
+      "text-policy",
+      "package-integrity",
+      "ruff",
+      "ruff-format",
+      "mypy",
+      "pyright",
+      "bandit",
+      "semgrep",
+      "codespell"
+    ],
+    ".json": [
+      "prohibit-suppression-comments",
+      "text-policy",
+      "json-strict",
+      "prettier-root",
+      "npm-ls",
+      "npm-audit",
+      "npm-ls-frontend",
+      "npm-audit-frontend"
+    ],
+    ".jsonc": ["prohibit-suppression-comments", "text-policy", "prettier-root", "codespell"],
+    ".md": [
+      "prohibit-suppression-comments",
+      "text-policy",
+      "prettier-root",
+      "markdownlint-cli2",
+      "textlint",
+      "codespell"
+    ],
+    ".yml": [
+      "prohibit-suppression-comments",
+      "text-policy",
+      "yamllint",
+      "actionlint",
+      "prettier-root",
+      "codespell"
+    ],
+    ".yaml": [
+      "prohibit-suppression-comments",
+      "text-policy",
+      "yamllint",
+      "prettier-root",
+      "codespell"
+    ],
+    ".toml": [
+      "prohibit-suppression-comments",
+      "text-policy",
+      "package-integrity",
+      "taplo-fmt",
+      "taplo-lint",
+      "codespell"
+    ],
+    ".txt": ["prohibit-suppression-comments", "text-policy", "codespell"],
+    ".sh": ["prohibit-suppression-comments", "text-policy", "shellcheck", "shfmt", "codespell"],
+    ".ps1": ["prohibit-suppression-comments", "text-policy", "codespell"],
+    ".xml": ["prohibit-suppression-comments", "text-policy", "assets", "codespell"],
+    ".svg": ["prohibit-suppression-comments", "text-policy", "assets", "codespell"],
+    ".png": ["assets", "check-added-large-files"],
+    ".ico": ["assets", "check-added-large-files"],
+    ".woff2": ["assets", "check-added-large-files"],
+    ".lock": ["package-integrity", "uv-lock", "rust-metadata", "npm-ls", "npm-ls-frontend"],
+    ".prettierrc": ["prohibit-suppression-comments", "text-policy"],
+    ".editorconfig": ["prohibit-suppression-comments", "text-policy"],
+    ".gitattributes": ["prohibit-suppression-comments", "text-policy"],
+    ".gitignore": ["prohibit-suppression-comments", "text-policy"],
+    ".prettierignore": ["prohibit-suppression-comments", "text-policy"],
+    ".textlintignore": ["prohibit-suppression-comments", "text-policy"],
+    ".shellcheckrc": ["prohibit-suppression-comments", "text-policy"],
+    ".codespellignore": ["prohibit-suppression-comments", "text-policy"],
+    "Makefile": ["prohibit-suppression-comments", "text-policy", "codespell"],
+    "LICENSE": ["prohibit-suppression-comments", "text-policy", "codespell"]
+  }
+}
