@@ -1,106 +1,232 @@
 # =============================================================================
 # Pre-commit Hooks for AmeCompression
 # =============================================================================
-# Install (one-time):
-#   pre-commit install --install-hooks -t pre-commit -t commit-msg -t pre-push -t post-commit
+# Single source of truth for ultra-strict static analysis. PR CI
+# (`.github/workflows/lint.yml`) runs `pre-commit run --all-files` with the
+# exact same hooks, so local and CI behaviour are identical.
 #
-# Manual run:
-#   pre-commit run --all-files            # all file hooks
-#   pre-commit run --hook-stage commit-msg --commit-msg-fn .git/COMMIT_EDITMSG
+# Setup:
+#   uv sync --locked --group dev
+#   npm ci
+#   npm ci --prefix frontend
+#   pre-commit install --install-hooks
 #
-# Update hook versions:
-#   pre-commit autoupdate
-#
-# This file is the single source of truth for static analysis. The CI
-# workflow (`.github/workflows/lint.yml`) runs `pre-commit run --all-files`
-# so that local and CI behavior are ALWAYS identical.
-#
+# Run everything:
+#   pre-commit run --all-files
 # =============================================================================
 
-default_stages: [pre-commit, pre-merge-commit]
-default_install_hook_types: [pre-commit, commit-msg, pre-push, post-commit]
 minimum_pre_commit_version: "4.0.0"
+default_install_hook_types: [pre-commit, commit-msg, pre-push]
+default_stages: [pre-commit, pre-merge-commit]
+fail_fast: false
 
 # -----------------------------------------------------------------------------
-# Global exclude — never run any hook on these.
+# Global exclude — generated/dependency trees and machine-generated lockfiles.
+# Lockfiles are still enumerated by `.static-analysis.json` coverage checks.
 # -----------------------------------------------------------------------------
 exclude: |
   (?x)^(
-      uv\.lock|
-      frontend/package-lock\.json|
-      frontend/package-lock\.json\.patch|
-      package-lock\.json|
       \.venv/.*|
-      frontend/node_modules/.*|
       node_modules/.*|
+      frontend/node_modules/.*|
       \.git/.*|
       dist/.*|
       build/.*|
       frontend/dist/.*|
+      target/.*|
       \.pyinstaller/.*|
       \.ruff_cache/.*|
       \.mypy_cache/.*|
       \.pytest_cache/.*|
       \.pyright/.*|
-      AmeCompression\.spec|
-      LICENSE_FFMPEG\.txt|
-      LICENSE|
-      assets/.*|
-      \.antigravitycli/.*
+      \.antigravitycli/.*|
+      uv\.lock|
+      package-lock\.json|
+      frontend/package-lock\.json|
+      frontend/package-lock\.json\.patch|
+      AmeCompression\.spec
   )$
 
 repos:
   # ===========================================================================
-  # 1. Project-policy guard rails
+  # 1. Repository policy guard rails (local, dependency-free)
   # ===========================================================================
-  # Local rule: forbid error-suppression directives in source files (the
-  # patterns documented in AGENTS.md section 4.1). The companion script
-  # lives at scripts/check_suppression_comments.py and matches a curated
-  # list of common Python / TypeScript / JavaScript suppression markers.
   - repo: local
     hooks:
       - id: prohibit-suppression-comments
-        name: "policy: prohibit error-suppression comments"
-        entry: python scripts/check_suppression_comments.py
+        name: "policy: prohibit error-suppression directives"
+        entry: python -m scripts.check_suppression_comments
         language: python
-        pass_filenames: true
-        types_or: [python, ts, tsx, javascript, jsx, rust, markdown, yaml, toml, json]
-        always_run: false
+        types: [text]
+      - id: text-policy
+        name: "policy: UTF-8 / newline / whitespace / dotfile rules"
+        entry: python -m scripts.check_text_policy
+        language: python
+        types: [text]
+      - id: json-strict
+        name: "policy: strict JSON (duplicate keys, NaN/Infinity, BOM)"
+        entry: python -m scripts.check_json_strict
+        language: python
+        types: [json]
+        exclude: ^frontend/tsconfig.*\.json$
+      - id: assets
+        name: "policy: PNG/ICO/SVG/WOFF2/XML asset validation"
+        entry: python -m scripts.check_assets
+        language: python
+        files: \.(png|ico|svg|woff2|xml)$
+      - id: static-analysis-coverage
+        name: "policy: every extension mapped to hooks"
+        entry: python -m scripts.check_static_analysis_coverage
+        language: python
+        always_run: true
+        pass_filenames: false
+      - id: package-integrity
+        name: "package: pyproject / uv.lock consistency and compile"
+        entry: python -m scripts.check_package
+        language: python
+        files: ^(pyproject\.toml|uv\.lock|scripts/.*\.py)$
+        pass_filenames: false
 
   # ===========================================================================
-  # 1b. Rust — mirrors the `Rust` workflow gate (issue #290)
+  # 2. Python — ruff (ALL + preview), formatter, mypy strict, pyright strict,
+  #    bandit and semgrep
   # ===========================================================================
-  # Local rule: the Rust workspace must be formatted and free of clippy
-  # warnings before it is committed. `cargo clippy --workspace` becomes
-  # Windows-only once `src-tauri` exists (Tauri needs the Windows SDK); until
-  # then the platform-independent `ame-core` crate is enough here, and the
-  # Windows CI runs the whole workspace.
+  - repo: local
+    hooks:
+      - id: ruff
+        name: "ruff (select=ALL, preview) with autofix"
+        entry: uv run --locked ruff check --fix --show-fixes
+        language: system
+        types: [python]
+      - id: ruff-format
+        name: "ruff format"
+        entry: uv run --locked ruff format
+        language: system
+        types: [python]
+      - id: mypy
+        name: "mypy (strict)"
+        entry: uv run --locked mypy
+        language: system
+        types: [python]
+      - id: pyright
+        name: "pyright (strict, --warnings)"
+        entry: uv run --locked pyright --warnings
+        language: system
+        files: ^(.*\.py|pyproject\.toml)$
+        pass_filenames: false
+      - id: bandit
+        name: "bandit (security, all severities)"
+        entry: uv run --locked bandit -c pyproject.toml -r scripts -q
+        language: system
+        files: ^scripts/.*\.py$
+        pass_filenames: false
+      - id: semgrep
+        name: "semgrep (p/python + p/secrets)"
+        entry: >-
+          uvx --from semgrep==1.190.0 semgrep scan --error --metrics=off
+          --config p/python --config p/secrets
+          --exclude .venv --exclude node_modules --exclude dist --exclude build
+          --exclude target --exclude frontend --exclude assets scripts
+        language: system
+        files: ^scripts/.*\.py$
+        pass_filenames: false
+
+  # ===========================================================================
+  # 3. Dependency and package security
+  # ===========================================================================
+  - repo: local
+    hooks:
+      - id: uv-lock
+        name: "uv lock --check"
+        entry: uv lock --check
+        language: system
+        files: ^(pyproject\.toml|uv\.lock)$
+        pass_filenames: false
+      - id: pip-audit
+        name: "pip-audit (all vulnerabilities)"
+        # CVE-2026-137940 has no patched Pillow release yet (affected <=13.0.0);
+        # the script only opens trusted repository assets and never uses ImageMath.
+        entry: uv run --locked --group dev pip-audit --ignore-vuln CVE-2026-137940
+        language: system
+        files: ^(pyproject\.toml|uv\.lock)$
+        pass_filenames: false
+      - id: npm-ls
+        name: "npm ls --all (root dependency tree integrity)"
+        entry: npm ls --all
+        language: system
+        files: ^(package\.json|package-lock\.json)$
+        pass_filenames: false
+      - id: npm-audit
+        name: "npm audit --audit-level=low (root, all severities)"
+        entry: npm audit --audit-level=low
+        language: system
+        files: ^(package\.json|package-lock\.json)$
+        pass_filenames: false
+      - id: npm-ls-frontend
+        name: "npm ls --all (frontend dependency tree integrity)"
+        entry: npm --prefix frontend ls --all
+        language: system
+        files: ^frontend/(package\.json|package-lock\.json)$
+        pass_filenames: false
+      - id: npm-audit-frontend
+        name: "npm audit --audit-level=low (frontend, all severities)"
+        entry: npm audit --audit-level=low --prefix frontend
+        language: system
+        files: ^frontend/(package\.json|package-lock\.json)$
+        pass_filenames: false
+
+  # ===========================================================================
+  # 4. Rust — mirrors the Rust gate (issue #290) and adds supply-chain checks
+  # ===========================================================================
+  # `[workspace.lints]` denies clippy pedantic + nursery (plus restriction
+  # lints), `-D warnings` turns every capability lint into an error.
   - repo: local
     hooks:
       - id: rust-fmt
-        name: "rust: cargo fmt --check"
+        name: "rust: cargo fmt --all -- --check"
         entry: cargo fmt --all -- --check
         language: system
         files: \.rs$
         pass_filenames: false
       - id: rust-clippy
-        name: "rust: cargo clippy (deny warnings)"
-        entry: cargo clippy -p ame-core -p ame-ffmpeg -p ame-jobs --all-targets --all-features -- -D warnings
+        name: "rust: cargo clippy (pedantic + nursery, deny warnings)"
+        entry: >-
+          cargo clippy -p ame-core -p ame-ffmpeg -p ame-jobs
+          --all-targets --all-features --locked --
+          -D warnings -D clippy::pedantic -D clippy::nursery
         language: system
         files: \.rs$
         pass_filenames: false
       - id: rust-doc
         name: "rust: cargo doc (deny warnings)"
-        entry: env "RUSTDOCFLAGS=-D warnings" cargo doc -p ame-core -p ame-ffmpeg -p ame-jobs --no-deps
+        entry: env "RUSTDOCFLAGS=-D warnings" cargo doc -p ame-core -p ame-ffmpeg -p ame-jobs --no-deps --locked
         language: system
         files: \.rs$
         pass_filenames: false
+      - id: rust-metadata
+        name: "rust: cargo metadata --locked (Cargo.lock consistency)"
+        entry: cargo metadata --locked --format-version 1 --no-deps
+        language: system
+        files: ^(Cargo\.(toml|lock)|crates/.*/Cargo\.toml|src-tauri/Cargo\.toml)$
+        pass_filenames: false
+      - id: rust-audit
+        name: "rust: cargo audit (RustSec advisories)"
+        entry: cargo audit
+        language: system
+        files: ^(Cargo\.(toml|lock)|crates/.*/Cargo\.toml|src-tauri/Cargo\.toml)$
+        pass_filenames: false
+      - id: rust-deny
+        name: "rust: cargo deny check (advisories/bans/licenses/sources)"
+        entry: cargo deny check
+        language: system
+        files: ^(Cargo\.(toml|lock)|crates/.*/Cargo\.toml|src-tauri/Cargo\.toml|deny\.toml)$
+        pass_filenames: false
 
   # ===========================================================================
-  # 2. Generic file hygiene (whitespace, line endings, file size, ...)
+  # 5. Generic file hygiene (whitespace, line endings, file size, secrets)
   # ===========================================================================
   - repo: https://github.com/pre-commit/pre-commit-hooks
-    rev: v5.0.0
+    rev: v6.0.0
     hooks:
       - id: trailing-whitespace
         # Markdown uses trailing 2-space for line breaks; the LGPL text must
@@ -110,6 +236,7 @@ repos:
         exclude: ^COPYING\.LGPL-2\.1\.txt$
       - id: mixed-line-ending
         args: [--fix=lf]
+        exclude: \.(bat|cmd)$
       - id: check-yaml
         args: [--unsafe]
       - id: check-toml
@@ -119,20 +246,20 @@ repos:
       - id: check-case-conflict
       - id: check-symlinks
       - id: detect-private-key
-      # 同梱フォント（Noto, OFL）は 1 ファイル 4 MiB を超える。意図した同梱物
-      # なので、フォントだけサイズ上限の対象から外す。
+      # Bundled Noto fonts are larger than the normal 500 KiB ceiling.
       - id: check-added-large-files
         args: [--maxkb=500]
         exclude: ^frontend/src/assets/fonts/.*\.woff2$
       - id: check-executables-have-shebangs
       - id: check-shebang-scripts-are-executable
       - id: forbid-new-submodules
+      - id: check-ast
       - id: debug-statements
       - id: check-builtin-literals
       - id: check-docstring-first
 
   # ===========================================================================
-  # 3. EditorConfig compliance
+  # 6. EditorConfig compliance
   # ===========================================================================
   - repo: https://github.com/editorconfig-checker/editorconfig-checker
     rev: v3.2.0
@@ -143,12 +270,8 @@ repos:
         args: [-config, .editorconfig-checker.json]
 
   # ===========================================================================
-  # 4. Markdown — markdownlint-cli2 (structure) + Prettier (formatting)
+  # 7. Markdown — markdownlint-cli2 (structure) + textlint (Japanese prose)
   # ===========================================================================
-  # markdownlint enforces structural rules (heading hierarchy, list style,
-  # fenced code language, etc.). Prettier reformats whitespace; their overlap
-  # is resolved by disabling conflicting rules in `.markdownlint-cli2.jsonc`.
-  # Version is pinned via the root `package.json` so local & CI always match.
   - repo: local
     hooks:
       - id: markdownlint-cli2
@@ -157,12 +280,6 @@ repos:
         language: system
         types: [markdown]
         pass_filenames: true
-
-  # ===========================================================================
-  # 5. textlint — Japanese prose quality (root-only, via project node_modules)
-  # ===========================================================================
-  - repo: local
-    hooks:
       - id: textlint
         name: "textlint (Japanese prose)"
         entry: npm exec --no -- textlint
@@ -172,64 +289,65 @@ repos:
         require_serial: true
 
   # ===========================================================================
-  # 6. Prettier (root) — Markdown / YAML / JSON / MDX formatting
+  # 8. Prettier (root) — Markdown / YAML / JSON / JSONC formatting
   # ===========================================================================
-  # Note: frontend TS/TSX/CSS are formatted by the separate `frontend-prettier`
-  # hook below using `frontend/.prettierrc`. This root-level Prettier handles
-  # project-wide MD/YAML/JSON only (controlled by `.prettierignore`).
   - repo: local
     hooks:
       - id: prettier-root
-        name: "prettier (root, MD/YAML/JSON)"
+        name: "prettier (root, MD/YAML/JSON/JSONC)"
         entry: npm exec --no -- prettier --check
         language: system
-        types_or: [markdown, yaml, json, jsx]
-        pass_filenames: true
+        files: \.(md|mdx|ya?ml|json|jsonc)$
         exclude: ^frontend/.*$
+        pass_filenames: true
 
   # ===========================================================================
-  # 7. YAML — yamllint (format & syntax)
+  # 9. YAML — yamllint (--strict), GitHub Actions — actionlint
   # ===========================================================================
-  - repo: https://github.com/adrienverge/yamllint
-    rev: v1.35.1
+  - repo: local
     hooks:
       - id: yamllint
-        args: [--strict, -c, .yamllint.yaml]
-
-  # ===========================================================================
-  # 8. GitHub Actions — actionlint (workflow syntax)
-  # ===========================================================================
-  - repo: https://github.com/rhysd/actionlint
-    rev: v1.7.7
-    hooks:
+        name: "yamllint (--strict)"
+        entry: uv run --locked yamllint --strict -c .yamllint.yaml
+        language: system
+        types: [yaml]
       - id: actionlint
         name: "actionlint (GitHub Actions workflow validator)"
+        entry: uv run --locked actionlint
+        language: system
+        files: ^\.github/workflows/.*\.ya?ml$
+        types: [yaml]
 
   # ===========================================================================
-  # 9. Shell — shellcheck
+  # 10. Shell — shellcheck (severity=style) + shfmt -d
   # ===========================================================================
-  # `--severity=style` is the STRICTEST setting: it includes style, info,
-  # warning, AND error. Any deviation blocks the commit. This matches the
-  # project's "誰が書いても一定以上の品質" directive.
-  - repo: https://github.com/koalaman/shellcheck-precommit
-    rev: v0.10.0
+  - repo: local
     hooks:
       - id: shellcheck
-        args: [--external-sources, --severity=style, --rcfile=.shellcheckrc]
+        name: "shellcheck (severity=style)"
+        entry: uv run --locked shellcheck --external-sources --severity=style --rcfile=.shellcheckrc
+        language: system
+        types: [shell]
+      - id: shfmt
+        name: "shfmt -d"
+        entry: uv run --locked shfmt -d
+        language: system
+        types: [shell]
 
   # ===========================================================================
-  # 10. Spelling — codespell
+  # 11. Spelling — codespell
   # ===========================================================================
-  - repo: https://github.com/codespell-project/codespell
-    rev: v2.3.0
+  - repo: local
     hooks:
       - id: codespell
-        args: [--ignore-words=.codespellignore, --check-hidden]
+        name: "codespell"
+        entry: uv run --locked codespell --ignore-words=.codespellignore --check-hidden
+        language: system
+        types: [text]
         exclude: |
           (?x)^(
               uv\.lock|
               frontend/package-lock\.json|
-              frontend/yarn\.lock|
               package-lock\.json|
               \.git/.*|
               assets/.*|
@@ -237,7 +355,7 @@ repos:
           )$
 
   # ===========================================================================
-  # 11. Secret scanning — gitleaks
+  # 12. Secret scanning — gitleaks
   # ===========================================================================
   - repo: https://github.com/gitleaks/gitleaks
     rev: v8.21.2
@@ -246,7 +364,23 @@ repos:
         name: "gitleaks (secret scanner)"
 
   # ===========================================================================
-  # 14. Frontend — TypeScript, ESLint, Prettier
+  # 13. TOML — taplo fmt --check + taplo lint
+  # ===========================================================================
+  - repo: local
+    hooks:
+      - id: taplo-fmt
+        name: "taplo fmt --check"
+        entry: uv run --locked taplo fmt --check
+        language: system
+        types: [toml]
+      - id: taplo-lint
+        name: "taplo lint"
+        entry: uv run --locked taplo lint
+        language: system
+        types: [toml]
+
+  # ===========================================================================
+  # 14. Frontend — TypeScript, ESLint, Prettier, tests
   # ===========================================================================
   - repo: local
     hooks:
@@ -258,18 +392,24 @@ repos:
         pass_filenames: false
         always_run: true
       - id: frontend-eslint
-        name: "eslint (frontend linter, --max-warnings=0)"
+        name: "eslint (frontend strict type-checked, --max-warnings=0)"
         entry: npm --prefix frontend run lint:strict
         language: system
         files: ^frontend/.*\.(ts|tsx|js|jsx)$
         pass_filenames: false
         always_run: true
       - id: frontend-prettier
-        name: "prettier (frontend, TS/TSX/CSS)"
+        name: "prettier (frontend, TS/TSX/CSS/HTML/JSON)"
         entry: npm --prefix frontend exec --no -- prettier --check
         language: system
         files: ^frontend/.*\.(ts|tsx|js|jsx|css|scss|html|json)$
         pass_filenames: true
+      - id: frontend-stylelint
+        name: "stylelint (frontend CSS)"
+        entry: npm --prefix frontend run lint:css
+        language: system
+        files: ^frontend/.*\.css$
+        pass_filenames: false
       - id: frontend-test
         name: "node --test (frontend unit tests)"
         entry: npm --prefix frontend run test
@@ -278,18 +418,8 @@ repos:
         pass_filenames: false
 
   # ===========================================================================
-  # 16. Commit message — Conventional Commits enforcement
+  # 15. Commit message — Conventional Commits enforcement
   # ===========================================================================
-  # commitlint enforces the full Conventional Commits spec using the project's
-  # `.commitlintrc.json`: type enum (feat/fix/docs/...), type case, subject
-  # length, header length, body formatting, etc. We use a local hook (not the
-  # alessandrojcm/commitlint-pre-commit-hook mirror) because the local hook
-  # reliably loads `.commitlintrc.json` from the project root, whereas the
-  # mirror runs from pre-commit's cache.
-  #
-  # Note: We previously also ran `compilerla/conventional-pre-commit` as a
-  # second guard, but its v4 argparse contract conflicts with how pre-commit
-  # forwards the commit-msg filename, so we rely on commitlint alone.
   - repo: local
     hooks:
       - id: commitlint

@@ -52,7 +52,7 @@ jobs:
       - name: Install gate tools
         uses: taiki-e/install-action@v2
         with:
-          tool: nextest,cargo-deny,cargo-machete,cargo-llvm-cov,cargo-mutants
+          tool: nextest,cargo-deny,cargo-audit,cargo-machete,cargo-llvm-cov,cargo-mutants
 
       # `tauri::generate_context!` embeds the built UI at compile time, so the
       # frontend has to exist before clippy or rustdoc touch src-tauri.
@@ -79,6 +79,12 @@ jobs:
 
       - name: Dependency licences, advisories, sources
         run: cargo deny check
+
+      - name: Lockfile consistency
+        run: cargo metadata --locked --format-version 1 --no-deps > /dev/null
+
+      - name: RustSec advisories
+        run: cargo audit
 
       - name: Unused dependencies
         run: cargo machete

@@ -1,0 +1,8 @@
+# cargo-audit configuration.
+# RUSTSEC-2026-0724 affects zbus < 6.9.0, but zbus 5.19.0 is only pulled by
+# tauri-plugin-notification for Unix/Linux targets. This project targets
+# x86_64-pc-windows-msvc only (see `deny.toml` and the Rust gate), where that
+# dependency is not compiled; `cargo deny check` confirms the Windows graph is
+# clean. zbus 6.6.0 has been upgraded to 6.9.0 regardless.
+[advisories]
+ignore = ["RUSTSEC-2026-0724"]

@@ -1,54 +1,53 @@
+"""Prohibit error-suppression directives in source and configuration files.
+
+Every suppression marker is an error: the underlying finding must be fixed
+instead of hidden. Rust `#[expect(..., reason = "...")]` is allowed because the
+reason is reviewable, while `#[allow(...)]` is forbidden outright.
+
+Usage: ``python -m scripts.check_suppression_comments [files...]``. With no
+arguments every repository file is scanned.
+"""
+
+from __future__ import annotations
+
 import re
 import sys
 from pathlib import Path
 
-# Regex for common error suppression comments
-# Python: type: ignore, noqa, pyright: ignore, pylint: disable
-# JS/TS: eslint-disable, @ts-ignore, @ts-nocheck
-SUPPRESSION_PATTERNS = [
-    re.compile(r"#\s*(ruff:|pyright:)?\s*noqa", re.IGNORECASE),
-    re.compile(r"#\s*type:\s*ignore", re.IGNORECASE),
-    re.compile(r"#\s*pylint:\s*disable", re.IGNORECASE),
-    re.compile(r"eslint-disable", re.IGNORECASE),
-    re.compile(r"@ts-(ignore|nocheck)", re.IGNORECASE),
-]
+from scripts.repo_files import iter_repo_files
 
-# Rust suppresses lint warnings with attributes instead of comments. `#[allow]`
-# is forbidden outright (clippy::allow_attributes enforces the same rule); an
-# `#[expect]` must carry a `reason` so the justification is reviewable.
-RUST_ALLOW_PATTERN = re.compile(r"#!?\[\s*allow\s*\(")
-RUST_UNSAFE_PATTERN = re.compile(r"\bunsafe\b\s*(?:\{|fn\b|impl\b|trait\b|extern\b)")
-
-# Files/Directories to ignore
-IGNORE_PATHS = {
-    ".git",
-    ".venv",
-    "node_modules",
-    "dist",
-    "target",
-    "__pycache__",
-    "uv.lock",
-    "package-lock.json",
-    "CONTRIBUTING.md",
-    "AGENTS.md",
-    "scripts/check_suppression_comments.py",
-}
+COMMENT_PREFIX = r"(?:#|//|/\*|<!--|--|;|REM\s)"
+KEYWORDS = (
+    r"noqa|type:\s*ignore|pyright:\s*ignore|pylint:\s*disable|mypy:\s*ignore|"
+    r"fmt:\s*(?:off|skip)|pragma:\s*no\s*(?:cover|branch)|nosec|nosonar|"
+    r"eslint-disable|prettier-ignore|istanbul\s+ignore|ts-ignore|ts-nocheck|"
+    r"ts-expect-error|shellcheck\s+disable|yamllint\s+disable|"
+    r"markdownlint-disable|textlint-disable|sqlfluff:\s*disable|"
+    r"gitleaks:allow|codespell:ignore|cspell:disable|taplo:\s*ignore|"
+    r"noinspection|disable-next-line|disable-line|stylelint-disable"
+)
+SUPPRESSION_RE = re.compile(rf"{COMMENT_PREFIX}\s*(?:{KEYWORDS})", re.IGNORECASE)
+RUST_ALLOW_RE = re.compile(r"#!?\[\s*allow\s*\(")
+RUST_EXPECT_RE = re.compile(r"#!?\[\s*expect\s*\(")
+RUST_SAFETY_RE = re.compile(r"\bunsafe\b\s*(?:\{|fn\b|impl\b|trait\b|extern\b)")
+SELF_PATH = "scripts/check_suppression_comments.py"
+IGNORED_NAMES = frozenset({"uv.lock", "Cargo.lock", "package-lock.json", "pnpm-lock.yaml"})
+# Contract documentation quotes forbidden directives as examples; it is not
+# executable source and is exempt from the literal marker scan.
+IGNORED_PATHS = frozenset({"AGENTS.md"})
 
 
-def should_ignore(path: Path) -> bool:
-    # Convert to posix string for consistent comparison
-    path_str = str(path.as_posix())
-
-    # Check if the path itself is in IGNORE_PATHS
-    if path_str in IGNORE_PATHS or path.name in IGNORE_PATHS:
-        return True
-
-    # Check if any parent directory is in IGNORE_PATHS
-    return any(part in IGNORE_PATHS for part in path.parts)
+def ignored(path: Path) -> bool:
+    """Whether the path is excluded from suppression scanning."""
+    return (
+        path.as_posix() == SELF_PATH
+        or path.as_posix() in IGNORED_PATHS
+        or path.name in IGNORED_NAMES
+    )
 
 
-def _expect_attribute_has_reason(content: str, start: int) -> bool:
-    """Whether the `#[expect(` attribute starting at `start` names a reason."""
+def expect_has_reason(content: str, start: int) -> bool:
+    """Whether the Rust `#[expect(` attribute starting at `start` has a reason."""
     depth = 0
     for index in range(start, len(content)):
         char = content[index]
@@ -57,78 +56,64 @@ def _expect_attribute_has_reason(content: str, start: int) -> bool:
         elif char == ")":
             depth -= 1
             if depth == 0:
-                attribute = content[start:index]
-                return re.search(r"\breason\s*=", attribute) is not None
+                return re.search(r"\breason\s*=", content[start:index]) is not None
     return False
 
 
-def check_rust(file_path: Path, content: str) -> int:
-    """Rust-specific suppression checks: allow, expect without reason, unsafe."""
-    errors = 0
-    lines = content.splitlines()
+def check_rust(path: Path, lines: list[str], content: str) -> list[str]:
+    """Check Rust-specific suppression attributes."""
+    violations: list[str] = []
     for number, line in enumerate(lines, 1):
         stripped = line.lstrip()
         if stripped.startswith("//"):
             continue
-        if RUST_ALLOW_PATTERN.search(line):
-            print(f"Error: `#[allow]` is forbidden in {file_path}:{number}")
-            print('  Use `#[expect(lint, reason = "...")]` with a justification.')
-            errors += 1
-        if RUST_UNSAFE_PATTERN.search(line):
-            previous = lines[number - 2].strip() if number >= 2 else ""
+        if RUST_ALLOW_RE.search(line):
+            violations.append(
+                f"{path}:{number}: #[allow] is forbidden (use #[expect(..., reason = ...)])"
+            )
+        if RUST_SAFETY_RE.search(line) and number > 1:
+            previous = lines[number - 2].strip()
             if "SAFETY:" not in line and "SAFETY:" not in previous:
-                print(f"Error: `unsafe` without a SAFETY comment in {file_path}:{number}")
-                errors += 1
-    for match in re.finditer(r"#!?\[expect\(", content):
-        if _expect_attribute_has_reason(content, match.start()):
-            continue
-        number = content.count("\n", 0, match.start()) + 1
-        print(f"Error: `#[expect]` without `reason` in {file_path}:{number}")
-        errors += 1
-    return errors
+                violations.append(f"{path}:{number}: unsafe without SAFETY comment")
+    for match in RUST_EXPECT_RE.finditer(content):
+        if not expect_has_reason(content, match.start()):
+            number = content.count("\n", 0, match.start()) + 1
+            violations.append(f"{path}:{number}: #[expect] without reason")
+    return violations
 
 
-def check_file(file_path: Path) -> int:
-    errors = 0
+def check_file(path: Path) -> list[str]:
+    """Return all suppression violations in one file."""
     try:
-        content = file_path.read_text(encoding="utf-8")
-        if file_path.suffix.lower() == ".rs":
-            errors += check_rust(file_path, content)
-        for i, line in enumerate(content.splitlines(), 1):
-            for pattern in SUPPRESSION_PATTERNS:
-                if pattern.search(line):
-                    print(f"Error: Suppression comment found in {file_path}:{i}")
-                    print(f"  Line: {line.strip()}")
-                    errors += 1
-                    break
-    except (UnicodeDecodeError, PermissionError):
-        # Skip binary files or inaccessible files
-        pass
-    return errors
+        content = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return []
+    lines = content.splitlines()
+    violations = check_rust(path, lines, content) if path.suffix.lower() == ".rs" else []
+    for number, line in enumerate(lines, 1):
+        if SUPPRESSION_RE.search(line):
+            violations.append(f"{path}:{number}: suppression directive: {line.strip()}")
+    return violations
 
 
-def main():
-    total_errors = 0
-    files_to_check = sys.argv[1:]
-
-    if not files_to_check:
-        # If no files provided, check current directory recursively
-        for path in Path().rglob("*"):
-            if path.is_file() and not should_ignore(path):
-                total_errors += check_file(path)
-    else:
-        for file_arg in files_to_check:
-            path = Path(file_arg)
-            if path.is_file() and not should_ignore(path):
-                total_errors += check_file(path)
-
-    if total_errors > 0:
-        print(f"\nTotal errors found: {total_errors}")
-        sys.exit(1)
-    else:
-        print("No suppression comments found.")
-        sys.exit(0)
+def main(argv: list[str]) -> int:
+    """Scan the given files (or all repository files) and fail on any suppression."""
+    targets = argv or iter_repo_files()
+    all_violations: list[str] = []
+    for raw in targets:
+        path = Path(raw)
+        if path.is_file() and not ignored(path):
+            all_violations.extend(check_file(path))
+    if all_violations:
+        for violation in all_violations:
+            print(violation, file=sys.stderr)
+        print(
+            "\nError-suppression directives are prohibited. Fix the underlying issue instead.",
+            file=sys.stderr,
+        )
+        return 1
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main(sys.argv[1:]))

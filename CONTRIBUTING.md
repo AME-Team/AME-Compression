@@ -58,19 +58,30 @@ git checkout -b feature/your-feature-name
 
 ### 3. 品質チェックの実行
 
-コミットする前に、すべての品質チェックを実行してください。
+コミットする前に、すべての品質チェックを実行してください。全フックは `.pre-commit-config.yaml` に集約され、`.github/workflows/lint.yml` のCIも同じ `pre-commit run --all-files` を実行します。
 
 ```bash
+# ツール環境の準備
+uv sync --locked --group dev
+npm ci
+npm ci --prefix frontend
+
+# 全静的解析・フォーマット・依存監査（CIと同じ一括実行）
+pre-commit run --all-files
+
 # フロントエンド: 静的解析（リント）
 cd frontend && npm run lint:strict
+cd frontend && npm run lint:css
 
 # フロントエンド: フォーマットチェック
 cd frontend && npm run format:check
 
-# Rust: フォーマット / lint / doc
+# Rust: フォーマット / lint / doc / 依存監査
 cargo fmt --all --check
 cargo clippy --workspace --all-targets --all-features -- -D warnings
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --document-private-items
+cargo deny check
+cargo audit
 
 # Rust: テストとカバレッジ（crates/core は 95% 以上）
 cargo nextest run --workspace
@@ -110,7 +121,7 @@ AIレビューは常駐サーバ（`AME-Team/AME-AI-Review-System` v1.0）が実
 
 ### スタイル
 
-- 静的解析は`pre-commit run --all-files`に集約しています（Rust: clippy / rustfmt、フロント： eslint / prettier）。
+- 静的解析は`pre-commit run --all-files`に集約しています（Rust: clippy / rustfmt / cargo audit / cargo deny、フロント： eslint / prettier / stylelint、Python: ruff / mypy / pyright / bandit、TOML: taplo）。`.static-analysis.json`が全拡張子のカバレッジを検証します。
 - Rustの整形は`cargo fmt`、フロントの整形は`prettier`に従ってください。
 - Rustの公開APIにはdocコメント（`///`）を付け、`cargo doc`の警告をゼロにしてください。
 

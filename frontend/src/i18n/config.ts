@@ -18,7 +18,7 @@ i18n
       escapeValue: false,
     },
   })
-  .catch((err) => {
+  .catch((err: unknown) => {
     console.error('Failed to initialize i18n:', err)
   })
 

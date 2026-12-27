@@ -62,7 +62,8 @@ def load_source() -> Image.Image:
         # Pillow は実行時に ICO のフレーム一覧を `.ico` として付けるが、
         # 型スタブには載っていないため属性経由で取り出す。
         frames = getattr(ico, "ico")
-        return frames.getimage(largest).convert("RGBA")
+        image: Image.Image = frames.getimage(largest)
+        return image.convert("RGBA")
 
 
 def resize_tile(source: Image.Image, size: tuple[int, int]) -> Image.Image:
@@ -80,6 +81,7 @@ def resize_tile(source: Image.Image, size: tuple[int, int]) -> Image.Image:
 
 
 def main() -> int:
+    """Microsoft Store 用の MSIX アイコンアセットを生成する。"""
     origin = source_path()
     if not origin.is_file():
         print(f"素材が見つかりません: {origin}", file=sys.stderr)

@@ -31,7 +31,6 @@
   --font-sans: var(--font-ui-sans);
   --font-serif: var(--font-ui-serif);
   --font-mono: var(--font-ui-mono);
-
   --color-primary: var(--accent-color);
   --color-primary-hover: var(--accent-color-hover);
   --color-primary-muted: var(--accent-color-muted);
@@ -44,6 +43,7 @@
 /* ─── Language-specific font stacks ─── */
 :root {
   --font-ui-ja-sans: 'Noto Sans JP', sans-serif;
+
   /* Serif は同梱しない（バンドルサイズ優先）。OS 標準の明朝へ落とすので、
      Windows / macOS で実際に存在する書体を先に並べる。 */
   --font-ui-ja-serif: 'Yu Mincho', 'Hiragino Mincho ProN', 'Noto Serif JP', serif;
@@ -62,130 +62,136 @@
 /* ─── Semantic surface / text tokens (Light) ─── */
 :root {
   --color-bg-base: #f9fafb;
-  --color-bg-surface: #ffffff;
+  --color-bg-surface: #fff;
   --color-bg-subtle: #f3f4f6;
-  --color-bg-overlay: rgba(0, 0, 0, 0.35);
+  --color-bg-overlay: rgb(0 0 0 / 35%);
   --color-border-subtle: #e5e7eb;
   --color-border-strong: #d1d5db;
   --color-text-primary: #111827;
   --color-text-secondary: #4b5563;
   --color-text-meta: #6b7280;
-  --color-text-on-accent: #ffffff;
-  --color-focus-ring: rgba(37, 99, 235, 0.25);
-  --color-success-bg: rgba(22, 163, 74, 0.1);
-  --color-error-bg: rgba(220, 38, 38, 0.1);
-  --color-warning-bg: rgba(217, 119, 6, 0.12);
-  --color-info-bg: rgba(37, 99, 235, 0.08);
-  --color-info-border: rgba(37, 99, 235, 0.2);
-  --color-error-border: rgba(220, 38, 38, 0.2);
-  --color-success-border: rgba(22, 163, 74, 0.2);
-  --color-warning-border: rgba(217, 119, 6, 0.25);
+  --color-text-on-accent: #fff;
+  --color-focus-ring: rgb(37 99 235 / 25%);
+  --color-success-bg: rgb(22 163 74 / 10%);
+  --color-error-bg: rgb(220 38 38 / 10%);
+  --color-warning-bg: rgb(217 119 6 / 12%);
+  --color-info-bg: rgb(37 99 235 / 8%);
+  --color-info-border: rgb(37 99 235 / 20%);
+  --color-error-border: rgb(220 38 38 / 20%);
+  --color-success-border: rgb(22 163 74 / 20%);
+  --color-warning-border: rgb(217 119 6 / 25%);
 }
 
 :root[data-theme='dark'] {
   --color-bg-base: #111827;
   --color-bg-surface: #1f2937;
-  --color-bg-subtle: rgba(255, 255, 255, 0.04);
-  --color-bg-overlay: rgba(0, 0, 0, 0.6);
-  --color-border-subtle: rgba(255, 255, 255, 0.08);
-  --color-border-strong: rgba(255, 255, 255, 0.12);
+  --color-bg-subtle: rgb(255 255 255 / 4%);
+  --color-bg-overlay: rgb(0 0 0 / 60%);
+  --color-border-subtle: rgb(255 255 255 / 8%);
+  --color-border-strong: rgb(255 255 255 / 12%);
   --color-text-primary: #f9fafb;
   --color-text-secondary: #d1d5db;
   --color-text-meta: #9ca3af;
-  --color-text-on-accent: #ffffff;
-  --color-focus-ring: rgba(96, 165, 250, 0.3);
+  --color-text-on-accent: #fff;
+  --color-focus-ring: rgb(96 165 250 / 30%);
   --color-success: #34d399;
   --color-error: #f87171;
   --color-warning: #fbbf24;
   --color-info: #60a5fa;
-  --color-success-bg: rgba(52, 211, 153, 0.14);
-  --color-error-bg: rgba(248, 113, 113, 0.14);
-  --color-warning-bg: rgba(251, 191, 36, 0.14);
-  --color-info-bg: rgba(96, 165, 250, 0.14);
-  --color-info-border: rgba(96, 165, 250, 0.25);
-  --color-error-border: rgba(248, 113, 113, 0.25);
-  --color-success-border: rgba(52, 211, 153, 0.25);
-  --color-warning-border: rgba(251, 191, 36, 0.3);
+  --color-success-bg: rgb(52 211 153 / 14%);
+  --color-error-bg: rgb(248 113 113 / 14%);
+  --color-warning-bg: rgb(251 191 36 / 14%);
+  --color-info-bg: rgb(96 165 250 / 14%);
+  --color-info-border: rgb(96 165 250 / 25%);
+  --color-error-border: rgb(248 113 113 / 25%);
+  --color-success-border: rgb(52 211 153 / 25%);
+  --color-warning-border: rgb(251 191 36 / 30%);
 }
 
 /* ─── Accent color presets (AME UI: 1-point color, 5 presets) ─── */
 :root[data-accent='trust-blue'] {
   --accent-color: #005b99;
   --accent-color-hover: #00447a;
-  --accent-color-muted: rgba(0, 91, 153, 0.12);
-  --color-focus-ring: rgba(0, 91, 153, 0.25);
+  --accent-color-muted: rgb(0 91 153 / 12%);
+  --color-focus-ring: rgb(0 91 153 / 25%);
 }
+
 :root[data-accent='trust-blue'][data-theme='dark'] {
   --accent-color: #3b82c4;
   --accent-color-hover: #5b98cf;
-  --accent-color-muted: rgba(59, 130, 196, 0.18);
-  --color-focus-ring: rgba(59, 130, 196, 0.3);
+  --accent-color-muted: rgb(59 130 196 / 18%);
+  --color-focus-ring: rgb(59 130 196 / 30%);
 }
 
 :root[data-accent='stable-green'] {
   --accent-color: #2d6a4f;
   --accent-color-hover: #1f5139;
-  --accent-color-muted: rgba(45, 106, 79, 0.12);
-  --color-focus-ring: rgba(45, 106, 79, 0.25);
+  --accent-color-muted: rgb(45 106 79 / 12%);
+  --color-focus-ring: rgb(45 106 79 / 25%);
 }
+
 :root[data-accent='stable-green'][data-theme='dark'] {
   --accent-color: #4f8a6e;
   --accent-color-hover: #6ba287;
-  --accent-color-muted: rgba(79, 138, 110, 0.18);
-  --color-focus-ring: rgba(79, 138, 110, 0.3);
+  --accent-color-muted: rgb(79 138 110 / 18%);
+  --color-focus-ring: rgb(79 138 110 / 30%);
 }
 
 :root[data-accent='grounded-orange'] {
   --accent-color: #c2410c;
   --accent-color-hover: #9a3412;
-  --accent-color-muted: rgba(194, 65, 12, 0.12);
-  --color-focus-ring: rgba(194, 65, 12, 0.25);
+  --accent-color-muted: rgb(194 65 12 / 12%);
+  --color-focus-ring: rgb(194 65 12 / 25%);
 }
+
 :root[data-accent='grounded-orange'][data-theme='dark'] {
   --accent-color: #dd6b3d;
   --accent-color-hover: #e78a63;
-  --accent-color-muted: rgba(221, 107, 61, 0.18);
-  --color-focus-ring: rgba(221, 107, 61, 0.3);
+  --accent-color-muted: rgb(221 107 61 / 18%);
+  --color-focus-ring: rgb(221 107 61 / 30%);
 }
 
 :root[data-accent='sophisticated-indigo'] {
   --accent-color: #4338ca;
   --accent-color-hover: #3730a3;
-  --accent-color-muted: rgba(67, 56, 202, 0.12);
-  --color-focus-ring: rgba(67, 56, 202, 0.25);
+  --accent-color-muted: rgb(67 56 202 / 12%);
+  --color-focus-ring: rgb(67 56 202 / 25%);
 }
+
 :root[data-accent='sophisticated-indigo'][data-theme='dark'] {
   --accent-color: #7c79e8;
   --accent-color-hover: #9997ee;
-  --accent-color-muted: rgba(124, 121, 232, 0.18);
-  --color-focus-ring: rgba(124, 121, 232, 0.3);
+  --accent-color-muted: rgb(124 121 232 / 18%);
+  --color-focus-ring: rgb(124 121 232 / 30%);
 }
 
 :root[data-accent='clarity-teal'] {
   --accent-color: #0f766e;
   --accent-color-hover: #115e59;
-  --accent-color-muted: rgba(15, 118, 110, 0.12);
-  --color-focus-ring: rgba(15, 118, 110, 0.25);
+  --accent-color-muted: rgb(15 118 110 / 12%);
+  --color-focus-ring: rgb(15 118 110 / 25%);
 }
+
 :root[data-accent='clarity-teal'][data-theme='dark'] {
   --accent-color: #2fa39a;
   --accent-color-hover: #54b8b0;
-  --accent-color-muted: rgba(47, 163, 154, 0.18);
-  --color-focus-ring: rgba(47, 163, 154, 0.3);
+  --accent-color-muted: rgb(47 163 154 / 18%);
+  --color-focus-ring: rgb(47 163 154 / 30%);
 }
 
 /* Default accent (used until settings are loaded) */
 :root {
   --accent-color: #005b99;
   --accent-color-hover: #00447a;
-  --accent-color-muted: rgba(0, 91, 153, 0.12);
-  --color-focus-ring: rgba(0, 91, 153, 0.25);
+  --accent-color-muted: rgb(0 91 153 / 12%);
+  --color-focus-ring: rgb(0 91 153 / 25%);
 }
+
 :root[data-theme='dark'] {
   --accent-color: #3b82c4;
   --accent-color-hover: #5b98cf;
-  --accent-color-muted: rgba(59, 130, 196, 0.18);
-  --color-focus-ring: rgba(59, 130, 196, 0.3);
+  --accent-color-muted: rgb(59 130 196 / 18%);
+  --color-focus-ring: rgb(59 130 196 / 30%);
 }
 
 /* ─── Base ─── */
@@ -253,6 +259,7 @@ body {
   from {
     transform: rotate(0deg);
   }
+
   to {
     transform: rotate(360deg);
   }
