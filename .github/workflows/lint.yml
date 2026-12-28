@@ -63,7 +63,7 @@ jobs:
           tool: cargo-deny,cargo-audit
 
       - name: "Set up Go (pre-commit golang hook: gitleaks)"
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v7
         with:
           go-version: stable
 
